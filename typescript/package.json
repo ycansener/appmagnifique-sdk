@@ -1,6 +1,6 @@
 {
   "name": "@appmagnifique/sdk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "HTTPS telemetry ingestion client for AppMagnifique",
   "license": "MIT",
   "type": "module",
@@ -12,8 +12,14 @@
       "import": "./dist/index.js"
     }
   },
-  "files": ["dist", "README.md", "LICENSE"],
-  "engines": {"node": ">=22"},
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ycansener/appmagnifique-sdk.git",
@@ -24,5 +30,7 @@
     "test": "npm run build && node --test tests/client.test.mjs",
     "prepack": "npm run build"
   },
-  "devDependencies": {"typescript": "~5.9.3"}
+  "devDependencies": {
+    "typescript": "~5.9.3"
+  }
 }

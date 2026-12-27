@@ -19,6 +19,28 @@ func options(base string) Options {
 		ClientID: " test-client ", ClientPublicKey: " PUBLIC\nKEY "}
 }
 
+func TestSecretOnlyRequest(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.Path != "/prefix/v1/telemetry" ||
+			r.Header.Get("Authorization") != "Bearer test-project-secret-only" {
+			t.Errorf("unexpected secret-only request: %s %s", r.Method, r.URL.Path)
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"id":42,"received_at":"2026-12-27T00:00:00Z"}`))
+	}))
+	defer server.Close()
+	config := Options{BaseURL: server.URL + "/prefix/", Secret: "test-project-secret-only",
+		ClientID: "test-client", ClientPublicKey: "PUBLIC\nKEY", Transport: server.Client().Transport}
+	client, err := NewClient(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := client.Emit(context.Background(), "event", map[string]any{}, time.Time{})
+	if err != nil || receipt.ID != 42 {
+		t.Fatalf("unexpected receipt: %#v, %v", receipt, err)
+	}
+}
+
 func TestRequestContract(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" || r.URL.EscapedPath() != "/v1/projects/SDK%20%2F%20caf%C3%A9%3F%23/telemetry" {

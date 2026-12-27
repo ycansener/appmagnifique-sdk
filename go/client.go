@@ -17,7 +17,7 @@ import (
 
 type Options struct {
 	BaseURL         string
-	Project         string
+	Project         string // Optional legacy project selector; omit for secret-only ingestion.
 	Secret          string
 	ClientID        string
 	ClientPublicKey string
@@ -60,17 +60,21 @@ func NewClient(options Options) (*Client, error) {
 		base.RawQuery != "" || base.Fragment != "" || base.ForceQuery {
 		return nil, errors.New("base URL must be absolute HTTPS without credentials, query, or fragment")
 	}
-	project, err := text(options.Project, "project", 100)
-	if err != nil {
-		return nil, err
-	}
-	if project == "." || project == ".." {
-		return nil, errors.New("use the project ID for a dot-only project name")
-	}
-	for _, char := range project {
-		if char < 32 {
-			return nil, errors.New("project contains control characters")
+	route := "/v1/telemetry"
+	if options.Project != "" {
+		project, err := text(options.Project, "project", 100)
+		if err != nil {
+			return nil, err
 		}
+		if project == "." || project == ".." {
+			return nil, errors.New("use the project ID for a dot-only project name")
+		}
+		for _, char := range project {
+			if char < 32 {
+				return nil, errors.New("project contains control characters")
+			}
+		}
+		route = "/v1/projects/" + url.PathEscape(project) + "/telemetry"
 	}
 	if len(options.Secret) < 16 || len(options.Secret) > 256 {
 		return nil, errors.New("secret must be 16-256 printable ASCII characters without spaces")
@@ -99,7 +103,7 @@ func NewClient(options Options) (*Client, error) {
 		transport.TLSClientConfig.InsecureSkipVerify {
 		return nil, errors.New("TLS certificate and hostname verification must remain enabled")
 	}
-	endpoint := strings.TrimRight(base.String(), "/") + "/v1/projects/" + url.PathEscape(project) + "/telemetry"
+	endpoint := strings.TrimRight(base.String(), "/") + route
 	return &Client{
 		endpoint: endpoint, secret: options.Secret, clientID: clientID, clientPublicKey: key, timeout: timeout,
 		http: &http.Client{Transport: options.Transport, CheckRedirect: func(*http.Request, []*http.Request) error {
@@ -139,7 +143,7 @@ func (c *Client) Emit(ctx context.Context, eventType string, payload map[string]
 	request.Header.Set("Authorization", "Bearer "+c.secret)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
-	request.Header.Set("User-Agent", "appmagnifique-go/0.1.0")
+	request.Header.Set("User-Agent", "appmagnifique-go/0.2.0")
 	response, err := c.http.Do(request)
 	if err != nil {
 		return Receipt{}, ErrTransport

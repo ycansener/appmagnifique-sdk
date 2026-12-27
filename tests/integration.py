@@ -89,7 +89,10 @@ def main():
             store,
             "test-admin-password-only",
             tls_context=tls,
-            projects={"SDK / café?#": "test-project-secret-only"},
+            projects={
+                "SDK / café?#": "test-project-secret-only",
+                "Other SDK app": "test-other-project-secret",
+            },
         )
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -110,6 +113,9 @@ def main():
                 )
             with store.connect() as db:
                 events = db.execute("SELECT * FROM telemetry ORDER BY id").fetchall()
+                project_id = db.execute(
+                    "SELECT id FROM projects WHERE name = ?", ("SDK / café?#",)
+                ).fetchone()["id"]
             if len(events) != len(args.language):
                 raise AssertionError(
                     "Expected exactly one event per SDK; rejected calls must not ingest."
@@ -118,12 +124,13 @@ def main():
 
             for event, language in zip(events, args.language, strict=True):
                 assert event["type"] == "sdk.integration"
+                assert event["project_id"] == project_id
                 assert json.loads(event["payload"]) == {"language": language}
                 assert event["client_id"] == "test-client"
                 assert event["client_public_key"] == "PUBLIC\nKEY"
                 assert event["occurred_at"].endswith("+00:00")
             print(
-                "PASS actual AppMagnifique storage, project encoding, TLS, and auth:",
+                "PASS actual AppMagnifique storage, secret-only project selection, TLS, and auth:",
                 ", ".join(args.language),
             )
         finally:

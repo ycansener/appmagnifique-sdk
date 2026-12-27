@@ -42,10 +42,10 @@ class Client:
     def __init__(
         self,
         base_url: str,
-        project: str,
-        secret: str,
-        client_id: str,
-        client_public_key: str,
+        project: str | None = None,
+        secret: str = "",
+        client_id: str = "",
+        client_public_key: str = "",
         *,
         timeout: float = 10,
         ssl_context: ssl.SSLContext | None = None,
@@ -67,11 +67,14 @@ class Client:
             raise ValueError(
                 "base_url must be an HTTPS URL without credentials, query, or fragment."
             )
-        project = _text(project, "project", 100)
-        if project in {".", ".."}:
-            raise ValueError("Use the project ID for a dot-only project name.")
-        if any(ord(char) < 32 for char in project):
-            raise ValueError("project must not contain control characters.")
+        route = "/v1/telemetry"
+        if project is not None:
+            project = _text(project, "project", 100)
+            if project in {".", ".."}:
+                raise ValueError("Use the project ID for a dot-only project name.")
+            if any(ord(char) < 32 for char in project):
+                raise ValueError("project must not contain control characters.")
+            route = f"/v1/projects/{quote(project, safe='')}/telemetry"
         if (
             not isinstance(secret, str)
             or not 16 <= len(secret) <= 256
@@ -85,7 +88,7 @@ class Client:
         context = ssl_context or ssl.create_default_context()
         if not context.check_hostname or context.verify_mode != ssl.CERT_REQUIRED:
             raise ValueError("TLS hostname and certificate verification must remain enabled.")
-        path = f"{url.path.rstrip('/')}/v1/projects/{quote(project, safe='')}/telemetry"
+        path = url.path.rstrip("/") + route
         self.endpoint = urlunsplit((url.scheme, url.netloc, path, "", ""))
         self._secret = secret
         self._client_id = _text(client_id, "client_id", 256)
@@ -125,7 +128,7 @@ class Client:
                 "Authorization": f"Bearer {self._secret}",
                 "Content-Type": "application/json",
                 "Accept": "application/json",
-                "User-Agent": "appmagnifique-python/0.1.0",
+                "User-Agent": "appmagnifique-python/0.2.0",
             },
         )
         try:

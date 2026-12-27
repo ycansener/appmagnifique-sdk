@@ -5,7 +5,6 @@ from appmagnifique_sdk import APIError, Client
 
 options = dict(
     base_url=os.environ["APPMAGNIFIQUE_BASE_URL"],
-    project="SDK / café?#",
     client_id=" test-client ",
     client_public_key=" PUBLIC\nKEY ",
     ssl_context=ssl.create_default_context(cafile=os.environ["APPMAGNIFIQUE_CA_FILE"]),

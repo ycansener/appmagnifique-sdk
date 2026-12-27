@@ -18,7 +18,6 @@ import (
 func main() {
     client, err := appmagnifique.NewClient(appmagnifique.Options{
         BaseURL: os.Getenv("APPMAGNIFIQUE_BASE_URL"),
-        Project: os.Getenv("APPMAGNIFIQUE_PROJECT"),
         Secret: os.Getenv("APPMAGNIFIQUE_SECRET"),
         ClientID: "my-service",
         ClientPublicKey: os.Getenv("APPMAGNIFIQUE_CLIENT_PUBLIC_KEY"),
@@ -35,6 +34,9 @@ A zero `time.Time` uses the current UTC time. `Options.Timeout` defaults to 10
 seconds; cancellation is also controlled by the supplied context. `APIError`
 contains `Status`; `errors.Is(err, ErrTransport)` identifies ambiguous transport
 failures. No redirects or automatic retries.
+
+No project ID or name is needed: the secret selects the project. Setting
+`Options.Project` retains the legacy project-specific endpoint.
 
 `Options.Transport` may provide custom CA roots through a verified
 `http.Transport`. Never set `InsecureSkipVerify`. Keep the client's transport

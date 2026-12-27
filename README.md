@@ -18,19 +18,19 @@ running AppMagnifique instance; they do not include the app itself.
 | Go | [go](go) | Go 1.23+ | Go module source archive |
 | C# | [csharp](csharp) | .NET 8+ | NuGet package |
 
-These are initial SDKs, version **0.1.0**. Registry publication is not configured:
+The packaged SDKs are version **0.2.0**. Registry publication is not configured:
 build/install from source or download workflow artifacts. Package IDs do not
 claim that PyPI, npm, or NuGet listings exist.
 
 ## Shared contract
 
-Configure the server's HTTPS base URL, project ID **or name**, ingestion secret,
+Configure the server's HTTPS base URL, ingestion secret,
 client ID, and **public** key. Call `emit`/`Emit`/`EmitAsync` with an event type and
 a JSON-object payload. A timezone-aware timestamp is generated automatically;
 you can supply one explicitly. Each SDK posts exactly one event to:
 
 ```text
-POST /v1/projects/{URL-encoded-project}/telemetry
+POST /v1/telemetry
 Authorization: Bearer <project-secret>
 Content-Type: application/json
 ```
@@ -48,8 +48,17 @@ error; connection, timeout, and invalid-receipt failures produce a transport
 error. Error messages do not contain secrets, response bodies, or payloads.
 An ambiguous transport failure may have occurred *after* ingestion: retrying can
 create duplicates because the endpoint has no idempotency key.
-Use a project ID for a project named `.` or `..`: URL clients normalize
-dot-only path segments, so these SDKs reject those names rather than misroute events.
+The secret identifies the project; no project ID or name is required. The server
+keeps its stable internal project ID when secrets are rotated. Configure distinct
+secrets for every project.
+
+Existing configuration remains supported: supplying the optional `project` /
+`Project` option explicitly selects the legacy
+`/v1/projects/{URL-encoded-project}/telemetry` endpoint. Use this option with older
+servers that do not support `/v1/telemetry`. The Python constructor also preserves
+its original positional arguments; use the documented keyword arguments for
+secret-only configuration. Only the legacy selector rejects dot-only names
+(`.` and `..`) because URL clients normalize those path segments.
 
 Keep ingestion secrets in your application's secret manager/environment.
 Do not embed them in a public browser app. The TypeScript SDK targets Node.js,
@@ -64,9 +73,9 @@ their language or shared integration tests. They test and build packages, then
 upload artifacts; they do not publish registries or require production secrets.
 
 Each pipeline also tests real HTTPS ingestion against AppMagnifique revision
-`87a53e2640fe13ceaabf5c0b1141573218f47e8b`. The fixture creates a temporary
-database and certificate, sends an event with a Unicode/special-character
-project name, verifies the stored event and a rejected wrong credential, and
+`047247b883d0671afdc11b7696c8674f2419bd5b`. The fixture creates a temporary
+database, certificate, and two projects, sends an event without a project selector,
+verifies that its secret selected the correct project and rejects a wrong credential, and
 cleans up its server and temporary data. See each folder for build commands.
 
 To run the shared integration check locally after building/installing an SDK:

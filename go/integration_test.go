@@ -27,6 +27,7 @@ func TestIntegration(t *testing.T) {
 	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}}
 	defer transport.CloseIdleConnections()
 	config := options(base)
+	config.Project = ""
 	config.Transport = transport
 	client, err := NewClient(config)
 	if err != nil {

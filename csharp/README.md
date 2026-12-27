@@ -8,7 +8,7 @@ dotnet pack src/AppMagnifique.Sdk --configuration Release --output dist
 ```
 
 Add the generated `dist` directory as a local NuGet source and reference
-`AppMagnifique.Sdk` version `0.1.0`, or use a `ProjectReference` during development.
+`AppMagnifique.Sdk` version `0.2.0`, or use a `ProjectReference` during development.
 This package is not yet published to NuGet.
 
 ```csharp
@@ -17,7 +17,6 @@ using AppMagnifique.Sdk;
 using var client = new Client(new ClientOptions
 {
     BaseUrl = Environment.GetEnvironmentVariable("APPMAGNIFIQUE_BASE_URL")!,
-    Project = Environment.GetEnvironmentVariable("APPMAGNIFIQUE_PROJECT")!,
     Secret = Environment.GetEnvironmentVariable("APPMAGNIFIQUE_SECRET")!,
     ClientId = "my-service",
     ClientPublicKey = Environment.GetEnvironmentVariable("APPMAGNIFIQUE_CLIENT_PUBLIC_KEY")!
@@ -36,6 +35,9 @@ The optional timestamp is a `DateTimeOffset`; the default is current UTC.
 `ClientOptions.Timeout` defaults to 10 seconds. Supply a `CancellationToken` to
 cancel calls. Reuse the client across calls and dispose it at shutdown.
 Requests do not redirect or automatically retry.
+
+No project ID or name is needed: the secret selects the project. Setting the
+optional `ClientOptions.Project` retains the legacy project-specific endpoint.
 
 An optional `HttpMessageHandler` supports custom certificate trust. The SDK owns
 that handler, disables redirects for standard handlers, and keeps a per-call

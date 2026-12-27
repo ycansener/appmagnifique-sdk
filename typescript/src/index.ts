@@ -3,7 +3,7 @@ export type JsonObject = { [key: string]: JsonValue };
 export interface Receipt { id: number; received_at: string }
 export interface ClientOptions {
   baseUrl: string;
-  project: string;
+  project?: string;
   secret: string;
   clientId: string;
   clientPublicKey: string;
@@ -60,9 +60,13 @@ export class Client {
     if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
       throw new TypeError("baseUrl must be HTTPS without credentials, query, or fragment.");
     }
-    const project = text(options.project, "project", 100);
-    if (project === "." || project === "..") throw new TypeError("Use the project ID for a dot-only project name.");
-    if (/[\u0000-\u001f]/u.test(project)) throw new TypeError("project contains control characters.");
+    let route = "/v1/telemetry";
+    if (options.project !== undefined) {
+      const project = text(options.project, "project", 100);
+      if (project === "." || project === "..") throw new TypeError("Use the project ID for a dot-only project name.");
+      if (/[\u0000-\u001f]/u.test(project)) throw new TypeError("project contains control characters.");
+      route = `/v1/projects/${encodeURIComponent(project)}/telemetry`;
+    }
     if (typeof options.secret !== "string" || !/^[\x21-\x7e]{16,256}$/.test(options.secret)) {
       throw new TypeError("secret must be 16-256 printable ASCII characters without spaces.");
     }
@@ -70,7 +74,7 @@ export class Client {
     if (!Number.isFinite(this.#timeoutMs) || this.#timeoutMs <= 0 || this.#timeoutMs > 2147483647) {
       throw new TypeError("timeoutMs must be a positive finite timer duration.");
     }
-    url.pathname = `${url.pathname.replace(/\/+$/, "")}/v1/projects/${encodeURIComponent(project)}/telemetry`;
+    url.pathname = url.pathname.replace(/\/+$/, "") + route;
     this.endpoint = url.href;
     this.#secret = options.secret;
     this.#clientId = text(options.clientId, "clientId", 256);
@@ -100,7 +104,7 @@ export class Client {
         method: "POST",
         headers: {
           Authorization: `Bearer ${this.#secret}`, "Content-Type": "application/json",
-          Accept: "application/json", "User-Agent": "appmagnifique-typescript/0.1.0"
+          Accept: "application/json", "User-Agent": "appmagnifique-typescript/0.2.0"
         },
         body, redirect: "manual", signal: controller.signal
       });

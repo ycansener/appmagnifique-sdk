@@ -29,6 +29,31 @@ class ClientTests(unittest.TestCase):
         response.__exit__ = Mock(return_value=False)
         return response
 
+    def test_secret_only_request_does_not_require_a_project(self):
+        client = Client(
+            base_url="https://telemetry.example/prefix/",
+            secret="test-project-secret-only",
+            client_id="test-client",
+            client_public_key="PUBLIC\nKEY",
+        )
+        client._opener = Mock()
+        client._opener.open.return_value = self.response()
+        self.assertEqual(client.emit("event", {}).id, 42)
+        request = client._opener.open.call_args.args[0]
+        self.assertEqual(request.full_url, "https://telemetry.example/prefix/v1/telemetry")
+        self.assertEqual(request.get_header("Authorization"), "Bearer test-project-secret-only")
+        self.assertNotIn("project", json.loads(request.data))
+        legacy = Client(
+            "https://telemetry.example",
+            "old-project",
+            "test-project-secret-only",
+            "test-client",
+            "PUBLIC\nKEY",
+        )
+        self.assertEqual(
+            legacy.endpoint, "https://telemetry.example/v1/projects/old-project/telemetry"
+        )
+
     def test_request_contract_and_receipt(self):
         client = self.client()
         client._opener = Mock()

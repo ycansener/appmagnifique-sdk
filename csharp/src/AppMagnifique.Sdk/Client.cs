@@ -8,7 +8,7 @@ namespace AppMagnifique.Sdk;
 public sealed class ClientOptions
 {
     public required string BaseUrl { get; init; }
-    public required string Project { get; init; }
+    public string? Project { get; init; }
     public required string Secret { get; init; }
     public required string ClientId { get; init; }
     public required string ClientPublicKey { get; init; }
@@ -43,16 +43,20 @@ public sealed class Client : IDisposable
             url.Scheme != Uri.UriSchemeHttps || url.UserInfo.Length != 0 ||
             url.Query.Length != 0 || url.Fragment.Length != 0)
             throw new ArgumentException("BaseUrl must be HTTPS without credentials, query, or fragment.");
-        var project = Text(options.Project, "Project", 100);
-        if (project is "." or "..") throw new ArgumentException("Use the project ID for a dot-only project name.");
-        if (project.Any(c => c < 32)) throw new ArgumentException("Project contains control characters.");
+        var route = "/v1/telemetry";
+        if (options.Project is not null)
+        {
+            var project = Text(options.Project, "Project", 100);
+            if (project is "." or "..") throw new ArgumentException("Use the project ID for a dot-only project name.");
+            if (project.Any(c => c < 32)) throw new ArgumentException("Project contains control characters.");
+            route = "/v1/projects/" + Uri.EscapeDataString(project) + "/telemetry";
+        }
         if (options.Secret is null || options.Secret.Length is < 16 or > 256 ||
             options.Secret.Any(c => c is < (char)33 or > (char)126))
             throw new ArgumentException("Secret must be 16-256 printable ASCII characters without spaces.");
         if (options.Timeout <= TimeSpan.Zero || options.Timeout.TotalMilliseconds > int.MaxValue)
             throw new ArgumentException("Timeout must be a positive finite timer duration.");
-        Endpoint = new Uri(url.AbsoluteUri.TrimEnd('/') + "/v1/projects/" +
-            Uri.EscapeDataString(project) + "/telemetry");
+        Endpoint = new Uri(url.AbsoluteUri.TrimEnd('/') + route);
         secret = options.Secret;
         clientId = Text(options.ClientId, "ClientId", 256);
         clientPublicKey = Text(options.ClientPublicKey, "ClientPublicKey", 16384);
@@ -100,7 +104,7 @@ public sealed class Client : IDisposable
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint);
         request.Headers.Authorization = new("Bearer", secret);
         request.Headers.Accept.ParseAdd("application/json");
-        request.Headers.UserAgent.ParseAdd("appmagnifique-csharp/0.1.0");
+        request.Headers.UserAgent.ParseAdd("appmagnifique-csharp/0.2.0");
         request.Content = new ByteArrayContent(body);
         request.Content.Headers.ContentType = new("application/json");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

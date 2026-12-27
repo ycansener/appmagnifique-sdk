@@ -11,6 +11,17 @@ const options = {
 };
 const receipt = () => new Response('{"id":42,"received_at":"2026-12-27T00:00:00Z"}', { status: 201 });
 
+test("secret alone selects the project when no legacy selector is supplied", async () => {
+  let request;
+  const client = new Client({ ...options, project: undefined, fetch: async (...args) => {
+    request = args; return receipt();
+  } });
+  assert.equal((await client.emit("event", {})).id, 42);
+  assert.equal(request[0], "https://telemetry.example/prefix/v1/telemetry");
+  assert.equal(request[1].headers.Authorization, `Bearer ${options.secret}`);
+  assert.ok(!("project" in JSON.parse(request[1].body)));
+});
+
 test("encodes project and sends the complete event contract", async () => {
   let request;
   const client = new Client({ ...options, fetch: async (...args) => { request = args; return receipt(); } });

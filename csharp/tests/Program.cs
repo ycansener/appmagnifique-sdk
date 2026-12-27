@@ -4,7 +4,7 @@ using System.Text.Json;
 using AppMagnifique.Sdk;
 
 static ClientOptions Options(string url = "https://telemetry.example/prefix/", string? secret = null,
-    string project = "SDK / café?#", TimeSpan? timeout = null) => new()
+    string? project = null, TimeSpan? timeout = null) => new()
     {
         BaseUrl = url,
         Project = project,
@@ -59,10 +59,29 @@ var recorded = new RecordingHandler(async request =>
     Check(body.RootElement.GetProperty("type").GetString() == "request.completed", "Event type");
     return new(HttpStatusCode.Created) { Content = new StringContent("{\"id\":42,\"received_at\":\"now\"}") };
 });
-using (var client = new Client(Options(), recorded))
+using (var client = new Client(Options(project: "SDK / café?#"), recorded))
 {
     var result = await client.EmitAsync(" request.completed ", new Dictionary<string, object?> { ["duration_ms"] = 42 });
     Check(result.Id == 42 && recorded.Calls == 1, "Receipt");
+}
+using (var client = new Client(new ClientOptions
+{
+    BaseUrl = "https://telemetry.example/prefix/",
+    Secret = "test-project-secret-only",
+    ClientId = "test-client",
+    ClientPublicKey = "PUBLIC\nKEY"
+}, new RecordingHandler(request =>
+{
+    Check(request.RequestUri!.AbsoluteUri == "https://telemetry.example/prefix/v1/telemetry",
+        "Secret-only endpoint");
+    Check(request.Headers.Authorization!.ToString() == "Bearer test-project-secret-only", "Secret-only authorization");
+    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Created)
+    {
+        Content = new StringContent("{\"id\":42,\"received_at\":\"now\"}")
+    });
+})))
+{
+    Check((await client.EmitAsync("event", new Dictionary<string, object?>())).Id == 42, "Secret-only receipt");
 }
 foreach (var url in new[] { "http://localhost", "https://user:secret@example.com", "https://example.com?q=1", "https://example.com#x" })
     await Throws<ArgumentException>(() => { using var _ = new Client(Options(url)); return Task.CompletedTask; });

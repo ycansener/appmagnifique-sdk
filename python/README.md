@@ -12,7 +12,6 @@ from appmagnifique_sdk import APIError, Client, TransportError
 
 client = Client(
     base_url=os.environ["APPMAGNIFIQUE_BASE_URL"],
-    project=os.environ["APPMAGNIFIQUE_PROJECT"],
     secret=os.environ["APPMAGNIFIQUE_SECRET"],
     client_id="my-service",
     client_public_key=os.environ["APPMAGNIFIQUE_CLIENT_PUBLIC_KEY"],
@@ -30,6 +29,9 @@ except TransportError:
 `timeout=10` configures seconds. A private CA can use
 `ssl_context=ssl.create_default_context(cafile="ca.pem")`; verification remains
 required. Requests never redirect or automatically retry.
+
+No project ID or name is needed: the secret selects the project. Supplying the
+optional `project=` keyword retains the legacy project-specific endpoint.
 
 Development/build:
 

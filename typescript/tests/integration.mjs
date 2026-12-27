@@ -3,7 +3,6 @@ import { Client, APIError } from "../dist/index.js";
 
 const options = {
   baseUrl: process.env.APPMAGNIFIQUE_BASE_URL,
-  project: "SDK / café?#",
   clientId: " test-client ",
   clientPublicKey: " PUBLIC\nKEY ",
 };

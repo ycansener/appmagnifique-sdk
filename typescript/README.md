@@ -16,7 +16,6 @@ import { Client, APIError, TransportError } from "@appmagnifique/sdk";
 
 const client = new Client({
   baseUrl: process.env.APPMAGNIFIQUE_BASE_URL!,
-  project: process.env.APPMAGNIFIQUE_PROJECT!,
   secret: process.env.APPMAGNIFIQUE_SECRET!,
   clientId: "my-service",
   clientPublicKey: process.env.APPMAGNIFIQUE_CLIENT_PUBLIC_KEY!,
@@ -35,6 +34,9 @@ The optional third `emit` argument is a `Date`. `timeoutMs` defaults to 10000.
 For private CAs configure Node's `NODE_EXTRA_CA_CERTS` before starting the process.
 An optional `fetch` implementation supports testing/verified custom transports.
 Never set `NODE_TLS_REJECT_UNAUTHORIZED=0`. No redirects or automatic retries.
+
+No project ID or name is needed: the secret selects the project. The optional
+`project` option retains the legacy project-specific endpoint.
 
 This is a server-side SDK: never ship project secrets to browsers. The npm package
 is not yet published. See the repository README for shared limits and integration tests.
