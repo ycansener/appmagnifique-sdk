@@ -4,6 +4,13 @@ Independent, MIT-licensed clients for [AppMagnifique](https://github.com/ycansen
 the self-hosted telemetry inbox. Each language has its own source, tests, package
 metadata, and build workflow.
 
+## Get the app
+
+Download or clone the [AppMagnifique app repository](https://github.com/ycansener/appmagnifique)
+and follow its [installation and deployment instructions](https://github.com/ycansener/appmagnifique#start-locally)
+to run the telemetry server locally or with Docker. The SDKs connect to your
+running AppMagnifique instance; they do not include the app itself.
+
 | Language | Folder | Runtime | Build output |
 | --- | --- | --- | --- |
 | Python | [python](python) | Python 3.11+ | Wheel and source distribution |
