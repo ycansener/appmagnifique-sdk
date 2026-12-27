@@ -17,6 +17,7 @@ class ClientTests(unittest.TestCase):
             secret="test-project-secret-only",
             client_id=" test-client ",
             client_public_key=" PUBLIC\nKEY ",
+            distro_id=" test-distro ",
         )
         options.update(overrides)
         return Client(**options)
@@ -35,6 +36,7 @@ class ClientTests(unittest.TestCase):
             secret="test-project-secret-only",
             client_id="test-client",
             client_public_key="PUBLIC\nKEY",
+            distro_id="test-distro",
         )
         client._opener = Mock()
         client._opener.open.return_value = self.response()
@@ -49,6 +51,7 @@ class ClientTests(unittest.TestCase):
             "test-project-secret-only",
             "test-client",
             "PUBLIC\nKEY",
+            distro_id="test-distro",
         )
         self.assertEqual(
             legacy.endpoint, "https://telemetry.example/v1/projects/old-project/telemetry"
@@ -75,6 +78,7 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(body["type"], "request.completed")
         self.assertEqual(body["client_id"], "test-client")
         self.assertEqual(body["client_public_key"], "PUBLIC\nKEY")
+        self.assertEqual(body["distroId"], "test-distro")
         self.assertEqual(body["timestamp"], "2026-12-27T00:00:00+00:00")
         self.assertEqual(body["payload"]["duration_ms"], 42)
         self.assertEqual(client._opener.open.call_args.kwargs["timeout"], 10)
@@ -91,6 +95,11 @@ class ClientTests(unittest.TestCase):
             {"secret": "secret containing spaces"},
             {"client_id": ""},
             {"client_public_key": ""},
+            {"distro_id": None},
+            {"distro_id": ""},
+            {"distro_id": "   "},
+            {"distro_id": 42},
+            {"distro_id": "x" * 257},
             {"timeout": 0},
             {"timeout": float("nan")},
         ]:

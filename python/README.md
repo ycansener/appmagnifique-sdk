@@ -15,6 +15,7 @@ client = Client(
     secret=os.environ["APPMAGNIFIQUE_SECRET"],
     client_id="my-service",
     client_public_key=os.environ["APPMAGNIFIQUE_CLIENT_PUBLIC_KEY"],
+    distro_id=os.environ["APPMAGNIFIQUE_DISTRO_ID"],
 )
 try:
     receipt = client.emit("request.completed", {"duration_ms": 42, "status": 200})
@@ -32,6 +33,7 @@ required. Requests never redirect or automatically retry.
 
 No project ID or name is needed: the secret selects the project. Supplying the
 optional `project=` keyword retains the legacy project-specific endpoint.
+`distro_id` is required, is trimmed, and must contain 1-256 characters.
 
 Development/build:
 

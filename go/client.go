@@ -21,6 +21,7 @@ type Options struct {
 	Secret          string
 	ClientID        string
 	ClientPublicKey string
+	DistroID        string
 	Timeout         time.Duration
 	// Transport allows custom trust roots. TLS verification must remain enabled.
 	Transport http.RoundTripper
@@ -44,6 +45,8 @@ type Client struct {
 	endpoint, secret, clientID, clientPublicKey string
 	timeout                                     time.Duration
 	http                                        *http.Client
+
+	distroID string
 }
 
 func text(value, name string, limit int) (string, error) {
@@ -92,6 +95,10 @@ func NewClient(options Options) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	distroID, err := text(options.DistroID, "distroId", 256)
+	if err != nil {
+		return nil, err
+	}
 	timeout := options.Timeout
 	if timeout == 0 {
 		timeout = 10 * time.Second
@@ -105,7 +112,7 @@ func NewClient(options Options) (*Client, error) {
 	}
 	endpoint := strings.TrimRight(base.String(), "/") + route
 	return &Client{
-		endpoint: endpoint, secret: options.Secret, clientID: clientID, clientPublicKey: key, timeout: timeout,
+		endpoint: endpoint, secret: options.Secret, clientID: clientID, clientPublicKey: key, distroID: distroID, timeout: timeout,
 		http: &http.Client{Transport: options.Transport, CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		}},
@@ -127,6 +134,7 @@ func (c *Client) Emit(ctx context.Context, eventType string, payload map[string]
 	body, err := json.Marshal(map[string]any{
 		"type": eventType, "payload": payload, "client_id": c.clientID,
 		"client_public_key": c.clientPublicKey, "timestamp": timestamp.UTC().Format(time.RFC3339Nano),
+		"distroId": c.distroID,
 	})
 	if err != nil {
 		return Receipt{}, errors.New("payload must contain valid finite JSON values")
@@ -143,7 +151,7 @@ func (c *Client) Emit(ctx context.Context, eventType string, payload map[string]
 	request.Header.Set("Authorization", "Bearer "+c.secret)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
-	request.Header.Set("User-Agent", "appmagnifique-go/0.2.0")
+	request.Header.Set("User-Agent", "appmagnifique-go/0.3.0")
 	response, err := c.http.Do(request)
 	if err != nil {
 		return Receipt{}, ErrTransport

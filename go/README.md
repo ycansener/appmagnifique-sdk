@@ -21,6 +21,7 @@ func main() {
         Secret: os.Getenv("APPMAGNIFIQUE_SECRET"),
         ClientID: "my-service",
         ClientPublicKey: os.Getenv("APPMAGNIFIQUE_CLIENT_PUBLIC_KEY"),
+        DistroID: os.Getenv("APPMAGNIFIQUE_DISTRO_ID"),
     })
     if err != nil { log.Fatal(err) }
     receipt, err := client.Emit(context.Background(), "request.completed",
@@ -37,6 +38,7 @@ failures. No redirects or automatic retries.
 
 No project ID or name is needed: the secret selects the project. Setting
 `Options.Project` retains the legacy project-specific endpoint.
+`Options.DistroID` is required, is trimmed, and must contain 1-256 characters.
 
 `Options.Transport` may provide custom CA roots through a verified
 `http.Transport`. Never set `InsecureSkipVerify`. Keep the client's transport

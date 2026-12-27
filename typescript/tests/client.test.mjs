@@ -7,7 +7,8 @@ const options = {
   project: "SDK / café?#",
   secret: "test-project-secret-only",
   clientId: " test-client ",
-  clientPublicKey: " PUBLIC\nKEY "
+  clientPublicKey: " PUBLIC\nKEY ",
+  distroId: " test-distro "
 };
 const receipt = () => new Response('{"id":42,"received_at":"2026-12-27T00:00:00Z"}', { status: 201 });
 
@@ -35,7 +36,7 @@ test("encodes project and sends the complete event contract", async () => {
   assert.equal(config.headers.Authorization, `Bearer ${options.secret}`);
   assert.deepEqual(JSON.parse(config.body), {
     type: "request.completed", payload: { duration_ms: 42 }, client_id: "test-client",
-    client_public_key: "PUBLIC\nKEY", timestamp: "2026-12-27T00:00:00.000Z"
+    client_public_key: "PUBLIC\nKEY", distroId: "test-distro", timestamp: "2026-12-27T00:00:00.000Z"
   });
 });
 
@@ -44,7 +45,9 @@ test("rejects invalid configuration and payload without sending", async () => {
     { baseUrl: "http://localhost" }, { baseUrl: "https://user:secret@example.com" },
     { baseUrl: "https://example.com?q=1" }, { baseUrl: "https://example.com#x" },
     { project: "" }, { project: ".." }, { secret: "bad" }, { clientId: "" }, { clientPublicKey: "" },
-    { timeoutMs: 0 }, { timeoutMs: NaN }
+    { timeoutMs: 0 }, { timeoutMs: NaN },
+    { distroId: undefined }, { distroId: null }, { distroId: "" }, { distroId: "   " },
+    { distroId: 42 }, { distroId: "x".repeat(257) }
   ]) assert.throws(() => new Client({ ...options, ...changes }), TypeError);
   let calls = 0;
   const client = new Client({ ...options, fetch: async () => { calls++; return receipt(); } });

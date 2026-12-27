@@ -34,7 +34,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: ycansener/appmagnifique
-          ref: 047247b883d0671afdc11b7696c8674f2419bd5b
+          ref: 44bc0b7e206ea161ff356303493f7ef2e0715839
           path: tests/upstream
       - name: Real-server HTTPS integration
         run: python tests/integration.py --language csharp --app-source tests/upstream

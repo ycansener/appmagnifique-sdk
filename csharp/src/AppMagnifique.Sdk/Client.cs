@@ -12,6 +12,7 @@ public sealed class ClientOptions
     public required string Secret { get; init; }
     public required string ClientId { get; init; }
     public required string ClientPublicKey { get; init; }
+    public required string DistroId { get; init; }
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(10);
 }
 
@@ -33,6 +34,7 @@ public sealed class Client : IDisposable
     private readonly string secret;
     private readonly string clientId;
     private readonly string clientPublicKey;
+    private readonly string distroId;
     private readonly TimeSpan timeout;
     public Uri Endpoint { get; }
 
@@ -60,6 +62,7 @@ public sealed class Client : IDisposable
         secret = options.Secret;
         clientId = Text(options.ClientId, "ClientId", 256);
         clientPublicKey = Text(options.ClientPublicKey, "ClientPublicKey", 16384);
+        distroId = Text(options.DistroId, "distroId", 256);
         timeout = options.Timeout;
         if (handler is HttpClientHandler configured) configured.AllowAutoRedirect = false;
         if (handler is SocketsHttpHandler sockets) sockets.AllowAutoRedirect = false;
@@ -92,6 +95,7 @@ public sealed class Client : IDisposable
                 payload,
                 client_id = clientId,
                 client_public_key = clientPublicKey,
+                distroId,
                 timestamp = (timestamp ?? DateTimeOffset.UtcNow).ToUniversalTime().ToString("O")
             });
         }
@@ -104,7 +108,7 @@ public sealed class Client : IDisposable
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint);
         request.Headers.Authorization = new("Bearer", secret);
         request.Headers.Accept.ParseAdd("application/json");
-        request.Headers.UserAgent.ParseAdd("appmagnifique-csharp/0.2.0");
+        request.Headers.UserAgent.ParseAdd("appmagnifique-csharp/0.3.0");
         request.Content = new ByteArrayContent(body);
         request.Content.Headers.ContentType = new("application/json");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

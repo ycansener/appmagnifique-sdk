@@ -8,7 +8,7 @@ dotnet pack src/AppMagnifique.Sdk --configuration Release --output dist
 ```
 
 Add the generated `dist` directory as a local NuGet source and reference
-`AppMagnifique.Sdk` version `0.2.0`, or use a `ProjectReference` during development.
+`AppMagnifique.Sdk` version `0.3.0`, or use a `ProjectReference` during development.
 This package is not yet published to NuGet.
 
 ```csharp
@@ -19,7 +19,8 @@ using var client = new Client(new ClientOptions
     BaseUrl = Environment.GetEnvironmentVariable("APPMAGNIFIQUE_BASE_URL")!,
     Secret = Environment.GetEnvironmentVariable("APPMAGNIFIQUE_SECRET")!,
     ClientId = "my-service",
-    ClientPublicKey = Environment.GetEnvironmentVariable("APPMAGNIFIQUE_CLIENT_PUBLIC_KEY")!
+    ClientPublicKey = Environment.GetEnvironmentVariable("APPMAGNIFIQUE_CLIENT_PUBLIC_KEY")!,
+    DistroId = Environment.GetEnvironmentVariable("APPMAGNIFIQUE_DISTRO_ID")!
 });
 try
 {
@@ -38,6 +39,7 @@ Requests do not redirect or automatically retry.
 
 No project ID or name is needed: the secret selects the project. Setting the
 optional `ClientOptions.Project` retains the legacy project-specific endpoint.
+`DistroId` is required, is trimmed, and must contain 1-256 characters.
 
 An optional `HttpMessageHandler` supports custom certificate trust. The SDK owns
 that handler, disables redirects for standard handlers, and keeps a per-call

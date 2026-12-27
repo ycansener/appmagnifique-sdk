@@ -128,6 +128,7 @@ def main():
                 assert json.loads(event["payload"]) == {"language": language}
                 assert event["client_id"] == "test-client"
                 assert event["client_public_key"] == "PUBLIC\nKEY"
+                assert event["distro_id"] == "test-distro"
                 assert event["occurred_at"].endswith("+00:00")
             print(
                 "PASS actual AppMagnifique storage, secret-only project selection, TLS, and auth:",

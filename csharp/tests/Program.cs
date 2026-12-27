@@ -4,13 +4,14 @@ using System.Text.Json;
 using AppMagnifique.Sdk;
 
 static ClientOptions Options(string url = "https://telemetry.example/prefix/", string? secret = null,
-    string? project = null, TimeSpan? timeout = null) => new()
+    string? project = null, TimeSpan? timeout = null, string distroId = " test-distro ") => new()
     {
         BaseUrl = url,
         Project = project,
         Secret = secret ?? "test-project-secret-only",
         ClientId = " test-client ",
         ClientPublicKey = " PUBLIC\nKEY ",
+        DistroId = distroId,
         Timeout = timeout ?? TimeSpan.FromSeconds(10)
     };
 static void Check(bool valid, string message)
@@ -56,6 +57,7 @@ var recorded = new RecordingHandler(async request =>
     using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
     Check(body.RootElement.GetProperty("client_id").GetString() == "test-client", "Client ID");
     Check(body.RootElement.GetProperty("client_public_key").GetString() == "PUBLIC\nKEY", "Public key");
+    Check(body.RootElement.GetProperty("distroId").GetString() == "test-distro", "Distro ID");
     Check(body.RootElement.GetProperty("type").GetString() == "request.completed", "Event type");
     return new(HttpStatusCode.Created) { Content = new StringContent("{\"id\":42,\"received_at\":\"now\"}") };
 });
@@ -69,7 +71,8 @@ using (var client = new Client(new ClientOptions
     BaseUrl = "https://telemetry.example/prefix/",
     Secret = "test-project-secret-only",
     ClientId = "test-client",
-    ClientPublicKey = "PUBLIC\nKEY"
+    ClientPublicKey = "PUBLIC\nKEY",
+    DistroId = "test-distro"
 }, new RecordingHandler(request =>
 {
     Check(request.RequestUri!.AbsoluteUri == "https://telemetry.example/prefix/v1/telemetry",
@@ -86,6 +89,8 @@ using (var client = new Client(new ClientOptions
 foreach (var url in new[] { "http://localhost", "https://user:secret@example.com", "https://example.com?q=1", "https://example.com#x" })
     await Throws<ArgumentException>(() => { using var _ = new Client(Options(url)); return Task.CompletedTask; });
 await Throws<ArgumentException>(() => { using var _ = new Client(Options(project: "..")); return Task.CompletedTask; });
+foreach (var distroId in new[] { "", "   ", new string('x', 257) })
+    await Throws<ArgumentException>(() => { using var _ = new Client(Options(distroId: distroId)); return Task.CompletedTask; });
 
 var unused = new RecordingHandler(_ => throw new Exception("Should not send"));
 using (var client = new Client(Options(), unused))

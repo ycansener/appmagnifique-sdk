@@ -18,14 +18,14 @@ running AppMagnifique instance; they do not include the app itself.
 | Go | [go](go) | Go 1.23+ | Go module source archive |
 | C# | [csharp](csharp) | .NET 8+ | NuGet package |
 
-The packaged SDKs are version **0.2.0**. Registry publication is not configured:
+The packaged SDKs are version **0.3.0**. Registry publication is not configured:
 build/install from source or download workflow artifacts. Package IDs do not
 claim that PyPI, npm, or NuGet listings exist.
 
 ## Shared contract
 
 Configure the server's HTTPS base URL, ingestion secret,
-client ID, and **public** key. Call `emit`/`Emit`/`EmitAsync` with an event type and
+client ID, distro ID, and **public** key. Call `emit`/`Emit`/`EmitAsync` with an event type and
 a JSON-object payload. A timezone-aware timestamp is generated automatically;
 you can supply one explicitly. Each SDK posts exactly one event to:
 
@@ -35,7 +35,7 @@ Authorization: Bearer <project-secret>
 Content-Type: application/json
 ```
 
-All five required fields (`type`, `payload`, `client_id`, `client_public_key`,
+All six required fields (`type`, `payload`, `distroId`, `client_id`, `client_public_key`,
 `timestamp`) are sent. Success requires HTTP **201** and returns `id` and
 `received_at`. Client IDs and public keys are metadata, not verified identity;
 the SDK does not sign events. Never supply a private key.
@@ -51,6 +51,12 @@ create duplicates because the endpoint has no idempotency key.
 The secret identifies the project; no project ID or name is required. The server
 keeps its stable internal project ID when secrets are rotated. Configure distinct
 secrets for every project.
+
+**Upgrade note:** configure the required distro ID using `distro_id` (Python),
+`distroId` (TypeScript), `DistroID` (Go), or `DistroId` (C#). Each SDK validates
+it as a nonempty string of at most 256 characters and sends the exact top-level
+JSON field `distroId`. Both server endpoints return `400` when it is missing or
+invalid; older SDKs must be upgraded or updated to send this field.
 
 Existing configuration remains supported: supplying the optional `project` /
 `Project` option explicitly selects the legacy
@@ -73,7 +79,7 @@ their language or shared integration tests. They test and build packages, then
 upload artifacts; they do not publish registries or require production secrets.
 
 Each pipeline also tests real HTTPS ingestion against AppMagnifique revision
-`047247b883d0671afdc11b7696c8674f2419bd5b`. The fixture creates a temporary
+`44bc0b7e206ea161ff356303493f7ef2e0715839`. The fixture creates a temporary
 database, certificate, and two projects, sends an event without a project selector,
 verifies that its secret selected the correct project and rejects a wrong credential, and
 cleans up its server and temporary data. See each folder for build commands.

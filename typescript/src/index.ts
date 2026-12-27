@@ -7,6 +7,7 @@ export interface ClientOptions {
   secret: string;
   clientId: string;
   clientPublicKey: string;
+  distroId: string;
   timeoutMs?: number;
   fetch?: typeof globalThis.fetch;
 }
@@ -50,6 +51,7 @@ export class Client {
   #secret: string;
   #clientId: string;
   #clientPublicKey: string;
+  #distroId: string;
   #timeoutMs: number;
   #fetch: typeof globalThis.fetch;
 
@@ -79,6 +81,7 @@ export class Client {
     this.#secret = options.secret;
     this.#clientId = text(options.clientId, "clientId", 256);
     this.#clientPublicKey = text(options.clientPublicKey, "clientPublicKey", 16384);
+    this.#distroId = text(options.distroId, "distroId", 256);
     this.#fetch = options.fetch ?? globalThis.fetch;
   }
 
@@ -92,7 +95,7 @@ export class Client {
     }
     const body = JSON.stringify({
       type: eventType, payload, client_id: this.#clientId,
-      client_public_key: this.#clientPublicKey, timestamp: timestamp.toISOString()
+      client_public_key: this.#clientPublicKey, distroId: this.#distroId, timestamp: timestamp.toISOString()
     });
     if (new TextEncoder().encode(body).length > 256 * 1024) {
       throw new TypeError("The event exceeds the 256 KiB request limit.");
@@ -104,7 +107,7 @@ export class Client {
         method: "POST",
         headers: {
           Authorization: `Bearer ${this.#secret}`, "Content-Type": "application/json",
-          Accept: "application/json", "User-Agent": "appmagnifique-typescript/0.2.0"
+          Accept: "application/json", "User-Agent": "appmagnifique-typescript/0.3.0"
         },
         body, redirect: "manual", signal: controller.signal
       });

@@ -16,7 +16,7 @@ import (
 
 func options(base string) Options {
 	return Options{BaseURL: base, Project: "SDK / café?#", Secret: "test-project-secret-only",
-		ClientID: " test-client ", ClientPublicKey: " PUBLIC\nKEY "}
+		ClientID: " test-client ", ClientPublicKey: " PUBLIC\nKEY ", DistroID: " test-distro "}
 }
 
 func TestSecretOnlyRequest(t *testing.T) {
@@ -30,7 +30,7 @@ func TestSecretOnlyRequest(t *testing.T) {
 	}))
 	defer server.Close()
 	config := Options{BaseURL: server.URL + "/prefix/", Secret: "test-project-secret-only",
-		ClientID: "test-client", ClientPublicKey: "PUBLIC\nKEY", Transport: server.Client().Transport}
+		ClientID: "test-client", ClientPublicKey: "PUBLIC\nKEY", DistroID: "test-distro", Transport: server.Client().Transport}
 	client, err := NewClient(config)
 	if err != nil {
 		t.Fatal(err)
@@ -54,7 +54,8 @@ func TestRequestContract(t *testing.T) {
 			t.Error(err)
 		}
 		if event["type"] != "request.completed" || event["client_id"] != "test-client" ||
-			event["client_public_key"] != "PUBLIC\nKEY" || event["timestamp"] != "2026-12-27T00:00:00Z" {
+			event["client_public_key"] != "PUBLIC\nKEY" || event["distroId"] != "test-distro" ||
+			event["timestamp"] != "2026-12-27T00:00:00Z" {
 			t.Errorf("unexpected event: %#v", event)
 		}
 		w.WriteHeader(http.StatusCreated)
@@ -75,6 +76,13 @@ func TestRequestContract(t *testing.T) {
 }
 
 func TestInvalidInput(t *testing.T) {
+	for _, distroID := range []string{"", "   ", strings.Repeat("x", 257)} {
+		config := options("https://telemetry.example")
+		config.DistroID = distroID
+		if _, err := NewClient(config); err == nil || !strings.Contains(err.Error(), "distroId") {
+			t.Error("invalid distroId must fail locally with an explanation")
+		}
+	}
 	for _, base := range []string{"http://localhost", "https://user:secret@example.com",
 		"https://example.com?q=1", "https://example.com#x"} {
 		if _, err := NewClient(options(base)); err == nil {

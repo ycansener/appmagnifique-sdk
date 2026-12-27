@@ -5,6 +5,7 @@ const options = {
   baseUrl: process.env.APPMAGNIFIQUE_BASE_URL,
   clientId: " test-client ",
   clientPublicKey: " PUBLIC\nKEY ",
+  distroId: " test-distro ",
 };
 const client = new Client({ ...options, secret: "test-project-secret-only" });
 assert.ok((await client.emit("sdk.integration", { language: "typescript" })).id > 0);

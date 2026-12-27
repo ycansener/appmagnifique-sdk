@@ -19,6 +19,7 @@ const client = new Client({
   secret: process.env.APPMAGNIFIQUE_SECRET!,
   clientId: "my-service",
   clientPublicKey: process.env.APPMAGNIFIQUE_CLIENT_PUBLIC_KEY!,
+  distroId: process.env.APPMAGNIFIQUE_DISTRO_ID!,
 });
 try {
   const receipt = await client.emit("request.completed", { duration_ms: 42, status: 200 });
@@ -37,6 +38,7 @@ Never set `NODE_TLS_REJECT_UNAUTHORIZED=0`. No redirects or automatic retries.
 
 No project ID or name is needed: the secret selects the project. The optional
 `project` option retains the legacy project-specific endpoint.
+`distroId` is required, is trimmed, and must contain 1-256 characters.
 
 This is a server-side SDK: never ship project secrets to browsers. The npm package
 is not yet published. See the repository README for shared limits and integration tests.
