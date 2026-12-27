@@ -1,0 +1,145 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace AppMagnifique.Sdk;
+
+public sealed class ClientOptions
+{
+    public required string BaseUrl { get; init; }
+    public required string Project { get; init; }
+    public required string Secret { get; init; }
+    public required string ClientId { get; init; }
+    public required string ClientPublicKey { get; init; }
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(10);
+}
+
+public sealed record Receipt(
+    [property: JsonPropertyName("id")] long Id,
+    [property: JsonPropertyName("received_at")] string ReceivedAt);
+
+public sealed class ApiException(int statusCode)
+    : Exception($"Telemetry request failed (HTTP {statusCode}).")
+{
+    public int StatusCode { get; } = statusCode;
+}
+
+public sealed class TransportException(string message) : Exception(message);
+
+public sealed class Client : IDisposable
+{
+    private readonly HttpClient http;
+    private readonly string secret;
+    private readonly string clientId;
+    private readonly string clientPublicKey;
+    private readonly TimeSpan timeout;
+    public Uri Endpoint { get; }
+
+    // A supplied handler is owned by this client and must keep TLS verification enabled.
+    public Client(ClientOptions options, HttpMessageHandler? handler = null)
+    {
+        if (!Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var url) ||
+            url.Scheme != Uri.UriSchemeHttps || url.UserInfo.Length != 0 ||
+            url.Query.Length != 0 || url.Fragment.Length != 0)
+            throw new ArgumentException("BaseUrl must be HTTPS without credentials, query, or fragment.");
+        var project = Text(options.Project, "Project", 100);
+        if (project is "." or "..") throw new ArgumentException("Use the project ID for a dot-only project name.");
+        if (project.Any(c => c < 32)) throw new ArgumentException("Project contains control characters.");
+        if (options.Secret is null || options.Secret.Length is < 16 or > 256 ||
+            options.Secret.Any(c => c is < (char)33 or > (char)126))
+            throw new ArgumentException("Secret must be 16-256 printable ASCII characters without spaces.");
+        if (options.Timeout <= TimeSpan.Zero || options.Timeout.TotalMilliseconds > int.MaxValue)
+            throw new ArgumentException("Timeout must be a positive finite timer duration.");
+        Endpoint = new Uri(url.AbsoluteUri.TrimEnd('/') + "/v1/projects/" +
+            Uri.EscapeDataString(project) + "/telemetry");
+        secret = options.Secret;
+        clientId = Text(options.ClientId, "ClientId", 256);
+        clientPublicKey = Text(options.ClientPublicKey, "ClientPublicKey", 16384);
+        timeout = options.Timeout;
+        if (handler is HttpClientHandler configured) configured.AllowAutoRedirect = false;
+        if (handler is SocketsHttpHandler sockets) sockets.AllowAutoRedirect = false;
+        http = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false })
+        {
+            Timeout = System.Threading.Timeout.InfiniteTimeSpan
+        };
+    }
+
+    private static string Text(string value, string name, int limit)
+    {
+        if (value is null || value.Trim().EnumerateRunes().Count() < 1 ||
+            value.Trim().EnumerateRunes().Count() > limit)
+            throw new ArgumentException($"{name} must contain 1-{limit} characters.");
+        return value.Trim();
+    }
+
+    public async Task<Receipt> EmitAsync(
+        string eventType, IReadOnlyDictionary<string, object?> payload,
+        DateTimeOffset? timestamp = null, CancellationToken cancellationToken = default)
+    {
+        eventType = Text(eventType, "EventType", 100);
+        ArgumentNullException.ThrowIfNull(payload);
+        byte[] body;
+        try
+        {
+            body = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                type = eventType,
+                payload,
+                client_id = clientId,
+                client_public_key = clientPublicKey,
+                timestamp = (timestamp ?? DateTimeOffset.UtcNow).ToUniversalTime().ToString("O")
+            });
+        }
+        catch (Exception error) when (error is JsonException or NotSupportedException or ArgumentException)
+        {
+            throw new ArgumentException("Payload must contain valid finite JSON values.");
+        }
+        if (body.Length > 256 * 1024)
+            throw new ArgumentException("The event exceeds the 256 KiB request limit.");
+        using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint);
+        request.Headers.Authorization = new("Bearer", secret);
+        request.Headers.Accept.ParseAdd("application/json");
+        request.Headers.UserAgent.ParseAdd("appmagnifique-csharp/0.1.0");
+        request.Content = new ByteArrayContent(body);
+        request.Content.Headers.ContentType = new("application/json");
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(timeout);
+        try
+        {
+            using var response = await http.SendAsync(request,
+                HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
+            if (response.StatusCode != HttpStatusCode.Created)
+                throw new ApiException((int)response.StatusCode);
+            using var stream = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
+            using var buffer = new MemoryStream();
+            var chunk = new byte[4096];
+            int count;
+            while ((count = await stream.ReadAsync(chunk, deadline.Token).ConfigureAwait(false)) != 0)
+            {
+                if (buffer.Length + count > 65536)
+                    throw new TransportException("The server returned an invalid ingestion receipt.");
+                buffer.Write(chunk, 0, count);
+            }
+            Receipt? receipt;
+            try { receipt = JsonSerializer.Deserialize<Receipt>(buffer.ToArray()); }
+            catch (JsonException)
+            {
+                throw new TransportException("The server returned an invalid ingestion receipt.");
+            }
+            if (receipt is null || receipt.Id <= 0 || string.IsNullOrEmpty(receipt.ReceivedAt))
+                throw new TransportException("The server returned an invalid ingestion receipt.");
+            return receipt;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(cancellationToken);
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException or OperationCanceledException)
+        {
+            throw new TransportException("Unable to send telemetry; the outcome may be unknown.");
+        }
+    }
+
+    public void Dispose() => http.Dispose();
+}

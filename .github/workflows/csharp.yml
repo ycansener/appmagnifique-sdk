@@ -1,0 +1,48 @@
+name: C# SDK
+on:
+  push:
+    branches: [main]
+    paths: ['csharp/**', 'tests/**', '.github/workflows/csharp.yml', 'LICENSE', '.editorconfig', '.gitattributes']
+  pull_request:
+    paths: ['csharp/**', 'tests/**', '.github/workflows/csharp.yml', 'LICENSE', '.editorconfig', '.gitattributes']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_ROLL_FORWARD: Major
+    strategy:
+      matrix:
+        dotnet: ['8.0.x', '10.0.x']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ matrix.dotnet }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build and test
+        working-directory: csharp
+        run: |
+          dotnet format whitespace src/AppMagnifique.Sdk/AppMagnifique.Sdk.csproj --verify-no-changes
+          dotnet format whitespace tests/AppMagnifique.Sdk.Tests.csproj --verify-no-changes
+          dotnet run --project tests --configuration Release
+      - uses: actions/checkout@v4
+        with:
+          repository: ycansener/appmagnifique
+          ref: 87a53e2640fe13ceaabf5c0b1141573218f47e8b
+          path: tests/upstream
+      - name: Real-server HTTPS integration
+        run: python tests/integration.py --language csharp --app-source tests/upstream
+      - name: Build NuGet package
+        working-directory: csharp
+        run: dotnet pack src/AppMagnifique.Sdk --configuration Release --output dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: csharp-sdk-${{ matrix.dotnet }}
+          path: csharp/dist/*.nupkg
+          if-no-files-found: error

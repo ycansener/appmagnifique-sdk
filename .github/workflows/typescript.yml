@@ -1,0 +1,46 @@
+name: TypeScript SDK
+on:
+  push:
+    branches: [main]
+    paths: ['typescript/**', 'tests/**', '.github/workflows/typescript.yml', 'LICENSE', '.editorconfig', '.gitattributes']
+  pull_request:
+    paths: ['typescript/**', 'tests/**', '.github/workflows/typescript.yml', 'LICENSE', '.editorconfig', '.gitattributes']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: ['22', '24']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: typescript/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Restore and test
+        working-directory: typescript
+        run: |
+          npm ci
+          npm test
+      - uses: actions/checkout@v4
+        with:
+          repository: ycansener/appmagnifique
+          ref: 87a53e2640fe13ceaabf5c0b1141573218f47e8b
+          path: tests/upstream
+      - name: Real-server HTTPS integration
+        run: python tests/integration.py --language typescript --app-source tests/upstream
+      - name: Build npm archive
+        working-directory: typescript
+        run: npm pack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: typescript-sdk-node-${{ matrix.node }}
+          path: typescript/*.tgz
+          if-no-files-found: error

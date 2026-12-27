@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.ruff_cache/
+node_modules/
+dist/
+build/
+bin/
+obj/
+TestResults/
+*.nupkg
+*.tgz
+tests/upstream/

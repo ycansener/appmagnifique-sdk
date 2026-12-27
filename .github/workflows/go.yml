@@ -1,0 +1,48 @@
+name: Go SDK
+on:
+  push:
+    branches: [main]
+    paths: ['go/**', 'tests/**', '.github/workflows/go.yml', 'LICENSE', '.editorconfig', '.gitattributes']
+  pull_request:
+    paths: ['go/**', 'tests/**', '.github/workflows/go.yml', 'LICENSE', '.editorconfig', '.gitattributes']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        go: ['1.23.x', 'stable']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ matrix.go }}
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Format, vet, test and build
+        working-directory: go
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test -race ./...
+          go build ./...
+      - uses: actions/checkout@v4
+        with:
+          repository: ycansener/appmagnifique
+          ref: 87a53e2640fe13ceaabf5c0b1141573218f47e8b
+          path: tests/upstream
+      - name: Real-server HTTPS integration
+        run: python tests/integration.py --language go --app-source tests/upstream
+      - name: Archive module source
+        run: |
+          mkdir -p go/dist
+          git archive --format=zip --output=go/dist/appmagnifique-go.zip HEAD:go
+      - uses: actions/upload-artifact@v4
+        with:
+          name: go-sdk-${{ matrix.go }}
+          path: go/dist/*.zip
+          if-no-files-found: error
