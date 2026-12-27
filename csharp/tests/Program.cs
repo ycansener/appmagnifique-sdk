@@ -57,7 +57,8 @@ var recorded = new RecordingHandler(async request =>
     using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
     Check(body.RootElement.GetProperty("client_id").GetString() == "test-client", "Client ID");
     Check(body.RootElement.GetProperty("client_public_key").GetString() == "PUBLIC\nKEY", "Public key");
-    Check(body.RootElement.GetProperty("distroId").GetString() == "test-distro", "Distro ID");
+    Check(body.RootElement.GetProperty("distro_id").GetString() == "test-distro", "Distro ID");
+    Check(!body.RootElement.TryGetProperty("distroId", out _), "No camel-case distro ID field");
     Check(body.RootElement.GetProperty("type").GetString() == "request.completed", "Event type");
     return new(HttpStatusCode.Created) { Content = new StringContent("{\"id\":42,\"received_at\":\"now\"}") };
 });

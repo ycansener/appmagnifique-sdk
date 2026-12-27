@@ -94,7 +94,7 @@ class Client:
         self._secret = secret
         self._client_id = _text(client_id, "client_id", 256)
         self._client_public_key = _text(client_public_key, "client_public_key", 16384)
-        self._distro_id = _text(distro_id, "distroId", 256)
+        self._distro_id = _text(distro_id, "distro_id", 256)
         self._timeout = timeout
         self._opener = build_opener(HTTPSHandler(context=context), _NoRedirect())
 
@@ -112,7 +112,7 @@ class Client:
                     "payload": payload,
                     "client_id": self._client_id,
                     "client_public_key": self._client_public_key,
-                    "distroId": self._distro_id,
+                    "distro_id": self._distro_id,
                     "timestamp": timestamp.astimezone(timezone.utc).isoformat(),
                 },
                 allow_nan=False,
@@ -131,7 +131,7 @@ class Client:
                 "Authorization": f"Bearer {self._secret}",
                 "Content-Type": "application/json",
                 "Accept": "application/json",
-                "User-Agent": "appmagnifique-python/0.3.0",
+                "User-Agent": "appmagnifique-python/0.3.1",
             },
         )
         try:

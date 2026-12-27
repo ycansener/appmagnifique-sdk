@@ -36,7 +36,7 @@ test("encodes project and sends the complete event contract", async () => {
   assert.equal(config.headers.Authorization, `Bearer ${options.secret}`);
   assert.deepEqual(JSON.parse(config.body), {
     type: "request.completed", payload: { duration_ms: 42 }, client_id: "test-client",
-    client_public_key: "PUBLIC\nKEY", distroId: "test-distro", timestamp: "2026-12-27T00:00:00.000Z"
+    client_public_key: "PUBLIC\nKEY", distro_id: "test-distro", timestamp: "2026-12-27T00:00:00.000Z"
   });
 });
 

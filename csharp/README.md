@@ -8,7 +8,7 @@ dotnet pack src/AppMagnifique.Sdk --configuration Release --output dist
 ```
 
 Add the generated `dist` directory as a local NuGet source and reference
-`AppMagnifique.Sdk` version `0.3.0`, or use a `ProjectReference` during development.
+`AppMagnifique.Sdk` version `0.3.1`, or use a `ProjectReference` during development.
 This package is not yet published to NuGet.
 
 ```csharp

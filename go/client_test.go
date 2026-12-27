@@ -54,7 +54,7 @@ func TestRequestContract(t *testing.T) {
 			t.Error(err)
 		}
 		if event["type"] != "request.completed" || event["client_id"] != "test-client" ||
-			event["client_public_key"] != "PUBLIC\nKEY" || event["distroId"] != "test-distro" ||
+			event["client_public_key"] != "PUBLIC\nKEY" || event["distro_id"] != "test-distro" ||
 			event["timestamp"] != "2026-12-27T00:00:00Z" {
 			t.Errorf("unexpected event: %#v", event)
 		}
@@ -79,8 +79,8 @@ func TestInvalidInput(t *testing.T) {
 	for _, distroID := range []string{"", "   ", strings.Repeat("x", 257)} {
 		config := options("https://telemetry.example")
 		config.DistroID = distroID
-		if _, err := NewClient(config); err == nil || !strings.Contains(err.Error(), "distroId") {
-			t.Error("invalid distroId must fail locally with an explanation")
+		if _, err := NewClient(config); err == nil || !strings.Contains(err.Error(), "distro_id") {
+			t.Error("invalid distro_id must fail locally with an explanation")
 		}
 	}
 	for _, base := range []string{"http://localhost", "https://user:secret@example.com",

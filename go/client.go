@@ -95,7 +95,7 @@ func NewClient(options Options) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	distroID, err := text(options.DistroID, "distroId", 256)
+	distroID, err := text(options.DistroID, "distro_id", 256)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +134,7 @@ func (c *Client) Emit(ctx context.Context, eventType string, payload map[string]
 	body, err := json.Marshal(map[string]any{
 		"type": eventType, "payload": payload, "client_id": c.clientID,
 		"client_public_key": c.clientPublicKey, "timestamp": timestamp.UTC().Format(time.RFC3339Nano),
-		"distroId": c.distroID,
+		"distro_id": c.distroID,
 	})
 	if err != nil {
 		return Receipt{}, errors.New("payload must contain valid finite JSON values")
@@ -151,7 +151,7 @@ func (c *Client) Emit(ctx context.Context, eventType string, payload map[string]
 	request.Header.Set("Authorization", "Bearer "+c.secret)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
-	request.Header.Set("User-Agent", "appmagnifique-go/0.3.0")
+	request.Header.Set("User-Agent", "appmagnifique-go/0.3.1")
 	response, err := c.http.Do(request)
 	if err != nil {
 		return Receipt{}, ErrTransport

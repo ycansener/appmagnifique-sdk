@@ -18,7 +18,7 @@ running AppMagnifique instance; they do not include the app itself.
 | Go | [go](go) | Go 1.23+ | Go module source archive |
 | C# | [csharp](csharp) | .NET 8+ | NuGet package |
 
-The packaged SDKs are version **0.3.0**. Registry publication is not configured:
+The packaged SDKs are version **0.3.1**. Registry publication is not configured:
 build/install from source or download workflow artifacts. Package IDs do not
 claim that PyPI, npm, or NuGet listings exist.
 
@@ -35,7 +35,7 @@ Authorization: Bearer <project-secret>
 Content-Type: application/json
 ```
 
-All six required fields (`type`, `payload`, `distroId`, `client_id`, `client_public_key`,
+All six required fields (`type`, `payload`, `distro_id`, `client_id`, `client_public_key`,
 `timestamp`) are sent. Success requires HTTP **201** and returns `id` and
 `received_at`. Client IDs and public keys are metadata, not verified identity;
 the SDK does not sign events. Never supply a private key.
@@ -55,8 +55,9 @@ secrets for every project.
 **Upgrade note:** configure the required distro ID using `distro_id` (Python),
 `distroId` (TypeScript), `DistroID` (Go), or `DistroId` (C#). Each SDK validates
 it as a nonempty string of at most 256 characters and sends the exact top-level
-JSON field `distroId`. Both server endpoints return `400` when it is missing or
-invalid; older SDKs must be upgraded or updated to send this field.
+JSON field `distro_id`. Both server endpoints return `400` when it is missing or
+invalid; older SDKs must be upgraded or updated to send this field. Version
+0.3.1 corrects the wire spelling used by 0.3.0; camel-case `distroId` is not accepted.
 
 Existing configuration remains supported: supplying the optional `project` /
 `Project` option explicitly selects the legacy
@@ -79,7 +80,7 @@ their language or shared integration tests. They test and build packages, then
 upload artifacts; they do not publish registries or require production secrets.
 
 Each pipeline also tests real HTTPS ingestion against AppMagnifique revision
-`44bc0b7e206ea161ff356303493f7ef2e0715839`. The fixture creates a temporary
+`f113ad3f33a3f2476bebf5c2b9a604a2c90a9004`. The fixture creates a temporary
 database, certificate, and two projects, sends an event without a project selector,
 verifies that its secret selected the correct project and rejects a wrong credential, and
 cleans up its server and temporary data. See each folder for build commands.

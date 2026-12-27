@@ -62,7 +62,7 @@ public sealed class Client : IDisposable
         secret = options.Secret;
         clientId = Text(options.ClientId, "ClientId", 256);
         clientPublicKey = Text(options.ClientPublicKey, "ClientPublicKey", 16384);
-        distroId = Text(options.DistroId, "distroId", 256);
+        distroId = Text(options.DistroId, "distro_id", 256);
         timeout = options.Timeout;
         if (handler is HttpClientHandler configured) configured.AllowAutoRedirect = false;
         if (handler is SocketsHttpHandler sockets) sockets.AllowAutoRedirect = false;
@@ -95,7 +95,7 @@ public sealed class Client : IDisposable
                 payload,
                 client_id = clientId,
                 client_public_key = clientPublicKey,
-                distroId,
+                distro_id = distroId,
                 timestamp = (timestamp ?? DateTimeOffset.UtcNow).ToUniversalTime().ToString("O")
             });
         }
@@ -108,7 +108,7 @@ public sealed class Client : IDisposable
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint);
         request.Headers.Authorization = new("Bearer", secret);
         request.Headers.Accept.ParseAdd("application/json");
-        request.Headers.UserAgent.ParseAdd("appmagnifique-csharp/0.3.0");
+        request.Headers.UserAgent.ParseAdd("appmagnifique-csharp/0.3.1");
         request.Content = new ByteArrayContent(body);
         request.Content.Headers.ContentType = new("application/json");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
