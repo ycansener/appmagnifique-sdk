@@ -18,7 +18,8 @@ running AppMagnifique instance; they do not include the app itself.
 | Go | [go](go) | Go 1.23+ | Go module source archive |
 | C# | [csharp](csharp) | .NET 8+ | NuGet package |
 
-The packaged SDKs are version **0.3.1**. Registry publication is not configured:
+The packaged SDKs are version **0.4.0**. See [CHANGELOG.md](CHANGELOG.md).
+Registry publication is not configured:
 build/install from source or download workflow artifacts. Package IDs do not
 claim that PyPI, npm, or NuGet listings exist.
 
@@ -26,28 +27,41 @@ claim that PyPI, npm, or NuGet listings exist.
 
 Configure the server's HTTPS base URL, ingestion secret,
 client ID, distro ID, and **public** key. Call `emit`/`Emit`/`EmitAsync` with an event type and
-a JSON-object payload. A timezone-aware timestamp is generated automatically;
-you can supply one explicitly. Each SDK posts exactly one event to:
+a JSON-object payload. A timezone-aware timestamp and stable event ID are generated
+automatically. By default, events are buffered and sent in batches to:
 
 ```text
-POST /v1/telemetry
+POST /v1/telemetry/batch
 Authorization: Bearer <project-secret>
 Content-Type: application/json
 ```
 
 All six required fields (`type`, `payload`, `distro_id`, `client_id`, `client_public_key`,
-`timestamp`) are sent. Success requires HTTP **201** and returns `id` and
-`received_at`. Client IDs and public keys are metadata, not verified identity;
+`timestamp`) and `event_id` are sent inside an `events` array. HTTP **200** returns
+ordered per-event results; status **201** includes `id` and `received_at`.
+Client IDs and public keys are metadata, not verified identity;
 the SDK does not sign events. Never supply a private key.
 
-Defaults: verified HTTPS, 10-second deadline, no redirects, **no automatic
-retries**, no background collection. HTTP endpoints are rejected before sending
-credentials. JSON events must fit the server's **256 KiB** UTF-8 body limit.
-Invalid configuration/events fail locally; non-201 responses produce a status
-error; connection, timeout, and invalid-receipt failures produce a transport
-error. Error messages do not contain secrets, response bodies, or payloads.
-An ambiguous transport failure may have occurred *after* ingestion: retrying can
-create duplicates because the endpoint has no idempotency key.
+Defaults: verified HTTPS, 10-second deadline, no redirects, bounded memory
+collection, flush after 100 events or 5 seconds, and retry backoff. Complete
+batch bodies must fit the server's **256 KiB** UTF-8 limit.
+Invalid configuration/events fail locally. Retryable failures retain events with
+their original IDs; the server deduplicates them. Permanent per-event failures
+are surfaced and removed rather than blocking subsequent delivery.
+Error messages do not contain secrets, response bodies, or payloads.
+
+**Breaking upgrade:** buffered emit confirms collection, not ingestion. Explicit
+flush and shutdown are available. The per-call `sendImmediately` flag (Python:
+`send_immediately`; Go/C#: `SendImmediately`) uses `POST /v1/telemetry` and waits
+for a single-event receipt instead. Clients must be upgraded to use the new
+behavior; existing installed SDK versions cannot change their endpoint remotely.
+
+Optional disk outboxes save events before confirming collection and recover them
+on restart. Use a dedicated writable directory for one client/process and project;
+never share it concurrently. Credentials are not written to event records.
+Memory is the default to avoid filesystem requirements, but unsent events are
+lost on crashes. Containers need a persistent volume for durable disk outboxes.
+See each language's README for configuration and lifecycle methods.
 The secret identifies the project; no project ID or name is required. The server
 keeps its stable internal project ID when secrets are rotated. Configure distinct
 secrets for every project.
@@ -59,7 +73,7 @@ JSON field `distro_id`. Both server endpoints return `400` when it is missing or
 invalid; older SDKs must be upgraded or updated to send this field. Version
 0.3.1 corrects the wire spelling used by 0.3.0; camel-case `distroId` is not accepted.
 
-Existing configuration remains supported: supplying the optional `project` /
+Existing configuration remains supported for immediate sends: supplying the optional `project` /
 `Project` option explicitly selects the legacy
 `/v1/projects/{URL-encoded-project}/telemetry` endpoint. Use this option with older
 servers that do not support `/v1/telemetry`. The Python constructor also preserves
@@ -79,10 +93,10 @@ The four workflows under `.github/workflows` run independently on changes to
 their language or shared integration tests. They test and build packages, then
 upload artifacts; they do not publish registries or require production secrets.
 
-Each pipeline also tests real HTTPS ingestion against AppMagnifique revision
-`f113ad3f33a3f2476bebf5c2b9a604a2c90a9004`. The fixture creates a temporary
+Each pipeline also tests real HTTPS batch ingestion against AppMagnifique 0.4.0
+revision `46bbf63887f15c8980e025a8c373125554e66e31`. The fixture creates a temporary
 database, certificate, and two projects, sends an event without a project selector,
-verifies that its secret selected the correct project and rejects a wrong credential, and
+configures accepted event types, verifies that its secret selected the correct project and rejects a wrong credential, and
 cleans up its server and temporary data. See each folder for build commands.
 
 To run the shared integration check locally after building/installing an SDK:

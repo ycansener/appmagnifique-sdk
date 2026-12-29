@@ -39,7 +39,14 @@ def main():
         )
     root = Path(__file__).resolve().parent.parent
     commands = {
-        "python": [sys.executable, "tests/integration.py"],
+        "python": [
+            sys.executable,
+            "-c",
+            (
+                "import sys,runpy; sys.path.insert(0, 'src'); "
+                "runpy.run_path('tests/integration.py', run_name='__main__')"
+            ),
+        ],
         "typescript": ["node", "tests/integration.mjs"],
         "go": ["go", "test", "-run", "^TestIntegration$", "-count=1", "-v", "./..."],
         "csharp": [
@@ -94,6 +101,10 @@ def main():
                 "Other SDK app": "test-other-project-secret",
             },
         )
+        with store.connect() as db:
+            db.execute(
+                "UPDATE projects SET allowed_event_types = ?", ('["sdk.integration"]',)
+            )
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         env = {
@@ -129,6 +140,7 @@ def main():
                 assert event["client_id"] == "test-client"
                 assert event["client_public_key"] == "PUBLIC\nKEY"
                 assert event["distro_id"] == "test-distro"
+                assert event["event_id"]
                 assert event["occurred_at"].endswith("+00:00")
             print(
                 "PASS actual AppMagnifique storage, secret-only project selection, TLS, and auth:",

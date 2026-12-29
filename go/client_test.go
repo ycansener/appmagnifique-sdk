@@ -35,7 +35,7 @@ func TestSecretOnlyRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	receipt, err := client.Emit(context.Background(), "event", map[string]any{}, time.Time{})
+	receipt, err := client.Emit(context.Background(), "event", map[string]any{}, time.Time{}, true)
 	if err != nil || receipt.ID != 42 {
 		t.Fatalf("unexpected receipt: %#v, %v", receipt, err)
 	}
@@ -69,7 +69,7 @@ func TestRequestContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	receipt, err := client.Emit(context.Background(), " request.completed ", map[string]any{"duration_ms": 42},
-		time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC))
+		time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC), true)
 	if err != nil || receipt.ID != 42 {
 		t.Fatalf("unexpected receipt: %#v, %v", receipt, err)
 	}
@@ -125,7 +125,7 @@ func TestStatusesNoRetryOrRedirect(t *testing.T) {
 			config := options(server.URL)
 			config.Transport = server.Client().Transport
 			client, _ := NewClient(config)
-			_, err := client.Emit(context.Background(), "event", map[string]any{}, time.Time{})
+			_, err := client.Emit(context.Background(), "event", map[string]any{}, time.Time{}, true)
 			var api *APIError
 			if !errors.As(err, &api) || api.Status != status || calls.Load() != 1 ||
 				strings.Contains(err.Error(), config.Secret) {
@@ -143,13 +143,13 @@ func TestTLSVerificationAndTimeout(t *testing.T) {
 	defer server.Close()
 	config := options(server.URL)
 	client, _ := NewClient(config)
-	if _, err := client.Emit(context.Background(), "event", map[string]any{}, time.Time{}); !errors.Is(err, ErrTransport) {
+	if _, err := client.Emit(context.Background(), "event", map[string]any{}, time.Time{}, true); !errors.Is(err, ErrTransport) {
 		t.Fatalf("untrusted certificate was accepted: %v", err)
 	}
 	config.Transport = server.Client().Transport
 	config.Timeout = 5 * time.Millisecond
 	client, _ = NewClient(config)
-	if _, err := client.Emit(context.Background(), "event", map[string]any{}, time.Time{}); !errors.Is(err, ErrTransport) {
+	if _, err := client.Emit(context.Background(), "event", map[string]any{}, time.Time{}, true); !errors.Is(err, ErrTransport) {
 		t.Fatalf("deadline was not enforced: %v", err)
 	}
 }
@@ -163,7 +163,7 @@ func TestInvalidReceipt(t *testing.T) {
 		config := options(server.URL)
 		config.Transport = server.Client().Transport
 		client, _ := NewClient(config)
-		if _, err := client.Emit(context.Background(), "event", map[string]any{}, time.Time{}); !errors.Is(err, ErrReceipt) {
+		if _, err := client.Emit(context.Background(), "event", map[string]any{}, time.Time{}, true); !errors.Is(err, ErrReceipt) {
 			t.Errorf("invalid receipt accepted: %v", err)
 		}
 		server.Close()

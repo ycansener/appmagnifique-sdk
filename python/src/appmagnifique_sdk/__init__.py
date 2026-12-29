@@ -1,5 +1,23 @@
 """AppMagnifique's dependency-free HTTPS ingestion SDK."""
 
-from .client import APIError, Client, Receipt, TransportError
+from .client import (
+    APIError,
+    BatchRejectedError,
+    Client,
+    QueuedAcknowledgement,
+    QueueError,
+    Receipt,
+    Rejection,
+    TransportError,
+)
 
-__all__ = ["APIError", "Client", "Receipt", "TransportError"]
+__all__ = [
+    "APIError",
+    "BatchRejectedError",
+    "Client",
+    "QueuedAcknowledgement",
+    "QueueError",
+    "Receipt",
+    "Rejection",
+    "TransportError",
+]

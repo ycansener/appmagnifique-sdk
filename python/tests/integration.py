@@ -11,9 +11,15 @@ options = dict(
     ssl_context=ssl.create_default_context(cafile=os.environ["APPMAGNIFIQUE_CA_FILE"]),
 )
 client = Client(**options, secret="test-project-secret-only")
-assert client.emit("sdk.integration", {"language": "python"}).id > 0
+ack = client.emit("sdk.integration", {"language": "python"})
+assert ack.queued and ack.event_id
+receipts = client.flush()
+assert len(receipts) == 1 and receipts[0].id > 0 and receipts[0].event_id == ack.event_id
+client.close()
 try:
-    Client(**options, secret="wrong-project-secret-only").emit("sdk.integration", {})
+    Client(**options, secret="wrong-project-secret-only").emit(
+        "sdk.integration", {}, send_immediately=True
+    )
 except APIError as error:
     assert error.status == 401
 else:

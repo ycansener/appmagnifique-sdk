@@ -34,14 +34,23 @@ func TestIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	receipt, err := client.Emit(context.Background(), "sdk.integration", map[string]any{"language": "go"}, time.Time{})
-	if err != nil || receipt.ID <= 0 {
+	if err != nil || !receipt.Queued || receipt.EventID == "" {
+		t.Fatalf("enqueue failed: %v", err)
+	}
+	if err := client.Flush(context.Background()); err != nil {
 		t.Fatalf("ingestion failed: %v", err)
+	}
+	if err := client.Close(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 	config.Secret = "wrong-project-secret-only"
 	rejected, _ := NewClient(config)
-	_, err = rejected.Emit(context.Background(), "sdk.integration", map[string]any{}, time.Time{})
+	_, err = rejected.Emit(context.Background(), "sdk.integration", map[string]any{}, time.Time{}, true)
 	var api *APIError
 	if !errors.As(err, &api) || api.Status != 401 {
 		t.Fatalf("wrong credential must return 401: %v", err)
+	}
+	if err := rejected.Close(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 }

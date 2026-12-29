@@ -14,11 +14,20 @@ public sealed class ClientOptions
     public required string ClientPublicKey { get; init; }
     public required string DistroId { get; init; }
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(10);
+    public int MaxPending { get; init; } = 1000;
+    public int BatchSize { get; init; } = 100;
+    public TimeSpan FlushInterval { get; init; } = TimeSpan.FromSeconds(5);
+    public TimeSpan RetryInitialBackoff { get; init; } = TimeSpan.FromSeconds(1);
+    public TimeSpan RetryMaxBackoff { get; init; } = TimeSpan.FromSeconds(60);
+    public string? OutboxDirectory { get; init; }
+    public Action<Exception>? ErrorHandler { get; init; }
 }
 
 public sealed record Receipt(
     [property: JsonPropertyName("id")] long Id,
-    [property: JsonPropertyName("received_at")] string ReceivedAt);
+    [property: JsonPropertyName("received_at")] string ReceivedAt,
+    [property: JsonPropertyName("event_id")] string? EventId = null,
+    [property: JsonPropertyName("queued")] bool Queued = false);
 
 public sealed class ApiException(int statusCode)
     : Exception($"Telemetry request failed (HTTP {statusCode}).")
@@ -28,7 +37,7 @@ public sealed class ApiException(int statusCode)
 
 public sealed class TransportException(string message) : Exception(message);
 
-public sealed class Client : IDisposable
+public sealed partial class Client : IDisposable, IAsyncDisposable
 {
     private readonly HttpClient http;
     private readonly string secret;
@@ -58,7 +67,10 @@ public sealed class Client : IDisposable
             throw new ArgumentException("Secret must be 16-256 printable ASCII characters without spaces.");
         if (options.Timeout <= TimeSpan.Zero || options.Timeout.TotalMilliseconds > int.MaxValue)
             throw new ArgumentException("Timeout must be a positive finite timer duration.");
+        ValidateBatchOptions(options);
         Endpoint = new Uri(url.AbsoluteUri.TrimEnd('/') + route);
+        batchEndpoint = new Uri(url.AbsoluteUri.TrimEnd('/') + "/v1/telemetry/batch");
+        this.options = options;
         secret = options.Secret;
         clientId = Text(options.ClientId, "ClientId", 256);
         clientPublicKey = Text(options.ClientPublicKey, "ClientPublicKey", 16384);
@@ -70,6 +82,9 @@ public sealed class Client : IDisposable
         {
             Timeout = System.Threading.Timeout.InfiniteTimeSpan
         };
+        try { LoadOutbox(); }
+        catch { http.Dispose(); throw; }
+        worker = Task.Run(WorkerAsync);
     }
 
     private static string Text(string value, string name, int limit)
@@ -82,15 +97,20 @@ public sealed class Client : IDisposable
 
     public async Task<Receipt> EmitAsync(
         string eventType, IReadOnlyDictionary<string, object?> payload,
-        DateTimeOffset? timestamp = null, CancellationToken cancellationToken = default)
+        DateTimeOffset? timestamp = null, CancellationToken cancellationToken = default,
+        bool sendImmediately = false)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (gate) { ObjectDisposedException.ThrowIf(closing, this); }
         eventType = Text(eventType, "EventType", 100);
         ArgumentNullException.ThrowIfNull(payload);
+        var eventId = Guid.NewGuid().ToString("D");
         byte[] body;
         try
         {
             body = JsonSerializer.SerializeToUtf8Bytes(new
             {
+                event_id = eventId,
                 type = eventType,
                 payload,
                 client_id = clientId,
@@ -103,12 +123,33 @@ public sealed class Client : IDisposable
         {
             throw new ArgumentException("Payload must contain valid finite JSON values.");
         }
-        if (body.Length > 256 * 1024)
+        if (body.Length > MaxBodyBytes || (!sendImmediately && body.Length + 13 > MaxBodyBytes))
             throw new ArgumentException("The event exceeds the 256 KiB request limit.");
-        using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint);
+        if (!sendImmediately) return Enqueue(new QueuedEvent(eventId, body));
+        await flushGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            lock (gate) ObjectDisposedException.ThrowIf(closing, this);
+            var raw = await SendAsync(Endpoint, body, HttpStatusCode.Created, cancellationToken).ConfigureAwait(false);
+            Receipt? receipt;
+            try { receipt = JsonSerializer.Deserialize<Receipt>(raw); }
+            catch (JsonException) { throw InvalidReceipt(); }
+            if (receipt is null || receipt.Id <= 0 || string.IsNullOrEmpty(receipt.ReceivedAt))
+                throw InvalidReceipt();
+            return receipt;
+        }
+        finally { flushGate.Release(); }
+    }
+
+    private static TransportException InvalidReceipt() => new("The server returned an invalid ingestion receipt.");
+
+    private async Task<byte[]> SendAsync(Uri endpoint, byte[] body, HttpStatusCode expected,
+        CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
         request.Headers.Authorization = new("Bearer", secret);
         request.Headers.Accept.ParseAdd("application/json");
-        request.Headers.UserAgent.ParseAdd("appmagnifique-csharp/0.3.1");
+        request.Headers.UserAgent.ParseAdd("appmagnifique-csharp/0.4.0");
         request.Content = new ByteArrayContent(body);
         request.Content.Headers.ContentType = new("application/json");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -117,7 +158,7 @@ public sealed class Client : IDisposable
         {
             using var response = await http.SendAsync(request,
                 HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
-            if (response.StatusCode != HttpStatusCode.Created)
+            if (response.StatusCode != expected)
                 throw new ApiException((int)response.StatusCode);
             using var stream = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
             using var buffer = new MemoryStream();
@@ -129,15 +170,7 @@ public sealed class Client : IDisposable
                     throw new TransportException("The server returned an invalid ingestion receipt.");
                 buffer.Write(chunk, 0, count);
             }
-            Receipt? receipt;
-            try { receipt = JsonSerializer.Deserialize<Receipt>(buffer.ToArray()); }
-            catch (JsonException)
-            {
-                throw new TransportException("The server returned an invalid ingestion receipt.");
-            }
-            if (receipt is null || receipt.Id <= 0 || string.IsNullOrEmpty(receipt.ReceivedAt))
-                throw new TransportException("The server returned an invalid ingestion receipt.");
-            return receipt;
+            return buffer.ToArray();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -148,6 +181,4 @@ public sealed class Client : IDisposable
             throw new TransportException("Unable to send telemetry; the outcome may be unknown.");
         }
     }
-
-    public void Dispose() => http.Dispose();
 }

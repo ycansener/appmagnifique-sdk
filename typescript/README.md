@@ -12,7 +12,7 @@ Install the generated archive in your app with `npm install /path/to/archive.tgz
 Both JavaScript ESM and TypeScript declarations are included.
 
 ```typescript
-import { Client, APIError, TransportError } from "@appmagnifique/sdk";
+import { Client, APIError, BatchRejectedError, QueueError, TransportError } from "@appmagnifique/sdk";
 
 const client = new Client({
   baseUrl: process.env.APPMAGNIFIQUE_BASE_URL!,
@@ -22,23 +22,79 @@ const client = new Client({
   distroId: process.env.APPMAGNIFIQUE_DISTRO_ID!,
 });
 try {
-  const receipt = await client.emit("request.completed", { duration_ms: 42, status: 200 });
-  console.log(receipt.id, receipt.received_at);
+  const ack = await client.emit("request.completed", { duration_ms: 42, status: 200 });
+  console.log(ack.event_id, ack.queued); // Local acceptance, not a server receipt.
+  for (const receipt of await client.flush()) {
+    console.log(receipt.event_id, receipt.id, receipt.received_at);
+  }
+  await client.close();
 } catch (error) {
-  if (error instanceof APIError) console.error("Ingestion rejected:", error.status);
-  else if (error instanceof TransportError) console.error("Outcome unknown; do not blindly retry.");
+  if (error instanceof BatchRejectedError) console.error("Permanent rejects:", error.rejections);
+  else if (error instanceof APIError) console.error("Request rejected:", error.status);
+  else if (error instanceof TransportError) console.error("Retry pending IDs with flush later.");
+  else if (error instanceof QueueError) console.error(error.message);
   else throw error;
 }
 ```
 
-The optional third `emit` argument is a `Date`. `timeoutMs` defaults to 10000.
+The third `emit` argument accepts `{ timestamp?: Date, sendImmediately?: boolean }`;
+the previous `Date` argument remains supported, with options as the fourth argument.
+`timeoutMs` defaults to 10000.
 For private CAs configure Node's `NODE_EXTRA_CA_CERTS` before starting the process.
 An optional `fetch` implementation supports testing/verified custom transports.
-Never set `NODE_TLS_REJECT_UNAUTHORIZED=0`. No redirects or automatic retries.
+Never set `NODE_TLS_REJECT_UNAUTHORIZED=0`. Requests never redirect.
 
 No project ID or name is needed: the secret selects the project. The optional
-`project` option retains the legacy project-specific endpoint.
+`project` option selects the legacy endpoint **only for immediate emits**.
 `distroId` is required, is trimmed, and must contain 1-256 characters.
+
+## Buffering (breaking change in 0.4.0)
+
+Default `emit` copies the payload, assigns a stable UUID `event_id`, and resolves
+to `{ event_id, queued: true }`. Automatic flush occurs at `batchSize=100`
+events, `flushIntervalMs=5000`, or before another event would exceed the complete
+256 KiB UTF-8 batch body. `batchSize` accepts 1-100; the interval must be positive.
+A single oversized event is rejected locally. `maxQueueSize=1000` bounds pending
+events; overflow throws `QueueError` without dropping existing events.
+
+`flush()` serializes operations and drains batches to `/v1/telemetry/batch`,
+returning receipts with `event_id`. The complete result set is validated before
+removing any events. Successes and permanent 400/403/409 rejections are removed;
+rejections throw sanitized `BatchRejectedError` after draining, and are also
+observable via `lastError` and optional `onError(error)`. Background failures
+use those same hooks; callback exceptions are suppressed and recorded as
+`QueueError`. Failed requests/receipts retain unacknowledged IDs.
+`lastRejections` retains permanent rejections even if a later batch fails.
+Transient transport, 429 and 5xx failures are retried automatically with capped exponential
+backoff (`retryBaseMs=1000`, `retryMaxMs=60000`). Explicit flush does not sleep or
+retry a failed request inside the call. Timers are unreferenced: buffering alone
+does not keep Node alive. **Always await flush/close before process exit.**
+Other HTTP failures pause automatic delivery until a successful explicit flush.
+
+`await client.emit("event", {}, { sendImmediately: true })` bypasses buffering
+and returns the original receipt from `/v1/telemetry` (or the optional legacy
+project endpoint). It does not flush pending events or automatically retry.
+
+`close()` / `shutdown()` drains and stops scheduling, including on failure;
+failures are thrown and later emits are rejected. Close never retries
+indefinitely. Memory-only pending events after failed close are lost when the
+client is discarded. Handle explicit flush failures before closing to retry
+with the same live client.
+
+## Optional disk outbox
+
+Set `outboxDirectory: "telemetry-outbox"` to persist UTF-8 `event_id.json` files
+atomically (file fsync before rename) before queued acceptance. Records contain
+events, not bearer credentials; protect the directory because event data may be
+sensitive. Construction recovers original pending IDs and fails clearly on
+malformed or over-capacity records without deleting files. Only acknowledged or
+permanently rejected SDK files are deleted; unrelated filenames are ignored.
+Records must use the SDK's canonical UUID filenames.
+
+**One client/process must exclusively own each directory.** There is no
+multi-process coordination. Stop the old client before reopening the directory;
+a new client replays events retained after failed shutdown. Local fsync/atomic
+rename is not a universal filesystem/power-loss durability guarantee.
 
 This is a server-side SDK: never ship project secrets to browsers. The npm package
 is not yet published. See the repository README for shared limits and integration tests.

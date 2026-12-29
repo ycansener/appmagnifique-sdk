@@ -8,8 +8,14 @@ const options = {
   distroId: " test-distro ",
 };
 const client = new Client({ ...options, secret: "test-project-secret-only" });
-assert.ok((await client.emit("sdk.integration", { language: "typescript" })).id > 0);
+const ack = await client.emit("sdk.integration", { language: "typescript" });
+assert.equal(ack.queued, true);
+const receipts = await client.flush();
+assert.equal(receipts.length, 1);
+assert.ok(receipts[0].id > 0);
+assert.equal(receipts[0].event_id, ack.event_id);
+await client.close();
 const rejected = new Client({ ...options, secret: "wrong-project-secret-only" });
-await assert.rejects(rejected.emit("sdk.integration", {}), error =>
+await assert.rejects(rejected.emit("sdk.integration", {}, { sendImmediately: true }), error =>
   error instanceof APIError && error.status === 401);
 console.log("PASS TypeScript real-server HTTPS integration");

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -24,12 +25,21 @@ type Options struct {
 	DistroID        string
 	Timeout         time.Duration
 	// Transport allows custom trust roots. TLS verification must remain enabled.
-	Transport http.RoundTripper
+	Transport           http.RoundTripper
+	MaxPending          int
+	BatchSize           int
+	FlushInterval       time.Duration
+	RetryInitialBackoff time.Duration
+	RetryMaxBackoff     time.Duration
+	OutboxDirectory     string
+	ErrorHandler        func(error)
 }
 
 type Receipt struct {
 	ID         int64  `json:"id"`
 	ReceivedAt string `json:"received_at"`
+	EventID    string `json:"event_id,omitempty"`
+	Queued     bool   `json:"queued,omitempty"`
 }
 
 type APIError struct{ Status int }
@@ -46,7 +56,21 @@ type Client struct {
 	timeout                                     time.Duration
 	http                                        *http.Client
 
-	distroID string
+	distroID      string
+	batchEndpoint string
+	options       Options
+	mu            sync.Mutex
+	flushGate     chan struct{}
+	pending       []queuedEvent
+	closing       bool
+	lastError     error
+	wake          chan struct{}
+	stop          chan struct{}
+	done          chan struct{}
+	closeDone     chan struct{}
+	closeErr      error
+	workerContext context.Context
+	cancelWorker  context.CancelFunc
 }
 
 func text(value, name string, limit int) (string, error) {
@@ -111,16 +135,40 @@ func NewClient(options Options) (*Client, error) {
 		return nil, errors.New("TLS certificate and hostname verification must remain enabled")
 	}
 	endpoint := strings.TrimRight(base.String(), "/") + route
-	return &Client{
+	if err := batchingOptions(&options); err != nil {
+		return nil, err
+	}
+	client := &Client{
 		endpoint: endpoint, secret: options.Secret, clientID: clientID, clientPublicKey: key, distroID: distroID, timeout: timeout,
+		batchEndpoint: strings.TrimRight(base.String(), "/") + "/v1/telemetry/batch",
+		options:       options, wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}), closeDone: make(chan struct{}),
+		flushGate: make(chan struct{}, 1),
 		http: &http.Client{Transport: options.Transport, CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		}},
-	}, nil
+	}
+	if err := client.loadOutbox(); err != nil {
+		return nil, err
+	}
+	client.workerContext, client.cancelWorker = context.WithCancel(context.Background())
+	go client.worker()
+	return client, nil
 }
 
-// Emit sends one event. A zero timestamp uses the current UTC time. It never retries.
-func (c *Client) Emit(ctx context.Context, eventType string, payload map[string]any, timestamp time.Time) (Receipt, error) {
+// Emit queues an immutable event by default. Pass true to send immediately without retries.
+func (c *Client) Emit(ctx context.Context, eventType string, payload map[string]any, timestamp time.Time, sendImmediately ...bool) (Receipt, error) {
+	if len(sendImmediately) > 1 {
+		return Receipt{}, errors.New("only one SendImmediately flag is allowed")
+	}
+	if err := ctx.Err(); err != nil {
+		return Receipt{}, err
+	}
+	c.mu.Lock()
+	closed := c.closing
+	c.mu.Unlock()
+	if closed {
+		return Receipt{}, ErrClosed
+	}
 	eventType, err := text(eventType, "event type", 100)
 	if err != nil {
 		return Receipt{}, err
@@ -131,42 +179,74 @@ func (c *Client) Emit(ctx context.Context, eventType string, payload map[string]
 	if timestamp.IsZero() {
 		timestamp = time.Now()
 	}
+	eventID, err := newEventID()
+	if err != nil {
+		return Receipt{}, err
+	}
 	body, err := json.Marshal(map[string]any{
-		"type": eventType, "payload": payload, "client_id": c.clientID,
+		"event_id": eventID,
+		"type":     eventType, "payload": payload, "client_id": c.clientID,
 		"client_public_key": c.clientPublicKey, "timestamp": timestamp.UTC().Format(time.RFC3339Nano),
 		"distro_id": c.distroID,
 	})
 	if err != nil {
 		return Receipt{}, errors.New("payload must contain valid finite JSON values")
 	}
-	if len(body) > 256*1024 {
+	immediate := len(sendImmediately) == 1 && sendImmediately[0]
+	if len(body) > maxBodyBytes || (!immediate && len(body)+13 > maxBodyBytes) {
 		return Receipt{}, errors.New("the event exceeds the 256 KiB request limit")
 	}
+	if !immediate {
+		return c.enqueue(queuedEvent{eventID, body})
+	}
+	select {
+	case c.flushGate <- struct{}{}:
+	case <-ctx.Done():
+		return Receipt{}, ctx.Err()
+	}
+	defer func() { <-c.flushGate }()
+	c.mu.Lock()
+	closed = c.closing
+	c.mu.Unlock()
+	if closed {
+		return Receipt{}, ErrClosed
+	}
+	raw, err := c.send(ctx, c.endpoint, body, http.StatusCreated)
+	if err != nil {
+		return Receipt{}, err
+	}
+	var receipt Receipt
+	if json.Unmarshal(raw, &receipt) != nil || receipt.ID <= 0 || receipt.ReceivedAt == "" {
+		return Receipt{}, ErrReceipt
+	}
+	return receipt, nil
+}
+
+func (c *Client) send(ctx context.Context, endpoint string, body []byte, expected int) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(body))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return Receipt{}, ErrTransport
+		return nil, ErrTransport
 	}
 	request.Header.Set("Authorization", "Bearer "+c.secret)
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
-	request.Header.Set("User-Agent", "appmagnifique-go/0.3.1")
+	request.Header.Set("User-Agent", "appmagnifique-go/0.4.0")
 	response, err := c.http.Do(request)
 	if err != nil {
-		return Receipt{}, ErrTransport
+		return nil, ErrTransport
 	}
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusCreated {
-		return Receipt{}, &APIError{Status: response.StatusCode}
+	if response.StatusCode != expected {
+		return nil, &APIError{Status: response.StatusCode}
 	}
 	raw, err := io.ReadAll(io.LimitReader(response.Body, 65537))
 	if err != nil {
-		return Receipt{}, ErrTransport
+		return nil, ErrTransport
 	}
-	var receipt Receipt
-	if len(raw) > 65536 || json.Unmarshal(raw, &receipt) != nil || receipt.ID <= 0 || receipt.ReceivedAt == "" {
-		return Receipt{}, ErrReceipt
+	if len(raw) > 65536 {
+		return nil, ErrReceipt
 	}
-	return receipt, nil
+	return raw, nil
 }
