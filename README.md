@@ -51,9 +51,10 @@ are surfaced and removed rather than blocking subsequent delivery.
 Error messages do not contain secrets, response bodies, or payloads.
 
 **Breaking upgrade:** buffered emit confirms collection, not ingestion. Explicit
-flush and shutdown are available. The per-call `sendImmediately` flag (Python:
-`send_immediately`; Go/C#: `SendImmediately`) uses `POST /v1/telemetry` and waits
-for a single-event receipt instead. Clients must be upgraded to use the new
+flush and shutdown are available. Immediate sends use `POST /v1/telemetry` and
+wait for a single-event receipt instead: Python `send_immediately=True`,
+TypeScript `{sendImmediately: true}`, Go a trailing `true` argument after the
+timestamp, or C# `sendImmediately: true`. Clients must be upgraded to use the new
 behavior; existing installed SDK versions cannot change their endpoint remotely.
 
 Optional disk outboxes save events before confirming collection and recover them
