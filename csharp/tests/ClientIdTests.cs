@@ -42,7 +42,9 @@ static class ClientIdTests
                     results = events.Select((e, i) => new
                     {
                         event_id = e.GetProperty("event_id").GetString(),
-                        status = 201, id = i + 1, received_at = "now"
+                        status = 201,
+                        id = i + 1,
+                        received_at = "now"
                     })
                 }))
             };
