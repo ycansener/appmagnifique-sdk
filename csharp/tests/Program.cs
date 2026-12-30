@@ -144,6 +144,7 @@ using (var client = new Client(Options(), new BlockingHandler()))
     Check(error.CancellationToken == cancellation.Token, "Caller cancellation must be preserved");
 }
 await BatchingTests.RunAsync();
+await ClientIdTests.RunAsync();
 Console.WriteLine("PASS C# contract, validation, batching, outbox, shutdown, errors, and redirect policy");
 
 sealed class RecordingHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler

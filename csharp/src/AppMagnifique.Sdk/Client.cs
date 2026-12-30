@@ -11,6 +11,7 @@ public sealed class ClientOptions
     public string? Project { get; init; }
     public required string Secret { get; init; }
     public required string ClientId { get; init; }
+    public bool AllowClientIdOverrides { get; init; }
     public required string ClientPublicKey { get; init; }
     public required string DistroId { get; init; }
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(10);
@@ -98,12 +99,15 @@ public sealed partial class Client : IDisposable, IAsyncDisposable
     public async Task<Receipt> EmitAsync(
         string eventType, IReadOnlyDictionary<string, object?> payload,
         DateTimeOffset? timestamp = null, CancellationToken cancellationToken = default,
-        bool sendImmediately = false)
+        bool sendImmediately = false, string? clientId = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         lock (gate) { ObjectDisposedException.ThrowIf(closing, this); }
         eventType = Text(eventType, "EventType", 100);
         ArgumentNullException.ThrowIfNull(payload);
+        if (clientId is not null && !options.AllowClientIdOverrides)
+            throw new ArgumentException("Enable AllowClientIdOverrides to supply a per-event client ID.");
+        var eventClientId = clientId is null ? this.clientId : Text(clientId, "ClientId", 256);
         var eventId = Guid.NewGuid().ToString("D");
         byte[] body;
         try
@@ -113,7 +117,7 @@ public sealed partial class Client : IDisposable, IAsyncDisposable
                 event_id = eventId,
                 type = eventType,
                 payload,
-                client_id = clientId,
+                client_id = eventClientId,
                 client_public_key = clientPublicKey,
                 distro_id = distroId,
                 timestamp = (timestamp ?? DateTimeOffset.UtcNow).ToUniversalTime().ToString("O")

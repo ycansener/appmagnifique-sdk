@@ -65,12 +65,13 @@ public sealed partial class Client
                 if (e.ValueKind != JsonValueKind.Object ||
                     e.GetProperty("event_id").GetString() + ".json" != name ||
                     e.GetProperty("payload").ValueKind != JsonValueKind.Object ||
-                    e.GetProperty("client_id").GetString() != clientId ||
+                    (!options.AllowClientIdOverrides && e.GetProperty("client_id").GetString() != clientId) ||
                     e.GetProperty("client_public_key").GetString() != clientPublicKey ||
                     e.GetProperty("distro_id").GetString() != distroId ||
                     !DateTimeOffset.TryParse(e.GetProperty("timestamp").GetString(), out _))
                     throw new OutboxException();
                 Text(e.GetProperty("type").GetString()!, "EventType", 100);
+                Text(e.GetProperty("client_id").GetString()!, "ClientId", 256);
                 if (pending.Count >= options.MaxPending) throw new QueueFullException();
                 pending.Add(new QueuedEvent(name[..^5], body));
             }

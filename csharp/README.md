@@ -49,6 +49,14 @@ base-URL path prefix.
 
 ## Buffering and failures
 
+For trusted server-side user attribution, enable `AllowClientIdOverrides` in
+`ClientOptions` and pass `clientId: "my-service:user:account-id"` to `EmitAsync`.
+The optional trailing argument applies only to that event, including buffered
+events and disk recovery; it never mutates the client's default ID. Overrides
+are trimmed and validated against the same 1–256-character limit. Leave the
+option disabled (the default) to retain fixed-client-ID validation, including
+when loading an outbox. Derive user IDs on the server, not from browser input.
+
 Defaults: `MaxPending = 1000`, `BatchSize = 100` (1–100),
 `FlushInterval = TimeSpan.FromSeconds(5)` (positive),
 `RetryInitialBackoff = TimeSpan.FromSeconds(1)`, and
