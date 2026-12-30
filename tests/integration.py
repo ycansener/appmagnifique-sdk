@@ -105,6 +105,10 @@ def main():
             db.execute(
                 "UPDATE projects SET allowed_event_types = ?", ('["sdk.integration"]',)
             )
+            db.execute(
+                "INSERT INTO client_bans(client_id, banned_at) VALUES (?, ?)",
+                ("sdk-banned-client", "2026-12-30T00:00:00+00:00"),
+            )
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         env = {
@@ -143,7 +147,7 @@ def main():
                 assert event["event_id"]
                 assert event["occurred_at"].endswith("+00:00")
             print(
-                "PASS actual AppMagnifique storage, secret-only project selection, TLS, and auth:",
+                "PASS actual AppMagnifique storage, client status, project selection, TLS, and auth:",
                 ", ".join(args.language),
             )
         finally:

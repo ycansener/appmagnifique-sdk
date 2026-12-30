@@ -38,6 +38,10 @@ public sealed class ApiException(int statusCode)
 
 public sealed class TransportException(string message) : Exception(message);
 
+public enum ClientState { Allowed, Banned, NotFound }
+
+public sealed record ClientStatus(string ClientId, ClientState Status);
+
 public sealed partial class Client : IDisposable, IAsyncDisposable
 {
     private readonly HttpClient http;
@@ -46,6 +50,7 @@ public sealed partial class Client : IDisposable, IAsyncDisposable
     private readonly string clientPublicKey;
     private readonly string distroId;
     private readonly TimeSpan timeout;
+    private readonly Uri statusEndpoint;
     public Uri Endpoint { get; }
 
     // A supplied handler is owned by this client and must keep TLS verification enabled.
@@ -71,6 +76,7 @@ public sealed partial class Client : IDisposable, IAsyncDisposable
         ValidateBatchOptions(options);
         Endpoint = new Uri(url.AbsoluteUri.TrimEnd('/') + route);
         batchEndpoint = new Uri(url.AbsoluteUri.TrimEnd('/') + "/v1/telemetry/batch");
+        statusEndpoint = new Uri(url.AbsoluteUri.TrimEnd('/') + "/v1/clients/status");
         this.options = options;
         secret = options.Secret;
         clientId = Text(options.ClientId, "ClientId", 256);
@@ -147,22 +153,71 @@ public sealed partial class Client : IDisposable, IAsyncDisposable
 
     private static TransportException InvalidReceipt() => new("The server returned an invalid ingestion receipt.");
 
+    public async Task<ClientStatus> CheckClientStatusAsync(string? clientId = null,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (gate) ObjectDisposedException.ThrowIf(closing, this);
+        var selected = clientId is null ? this.clientId : Text(clientId, "ClientId", 256);
+        var endpoint = new Uri(statusEndpoint.AbsoluteUri + "?client_id=" + Uri.EscapeDataString(selected));
+        var (status, body) = await SendRequestAsync(HttpMethod.Get, endpoint, null, cancellationToken,
+            HttpStatusCode.OK, HttpStatusCode.Forbidden, HttpStatusCode.NotFound).ConfigureAwait(false);
+        var state = status switch
+        {
+            HttpStatusCode.OK => ClientState.Allowed,
+            HttpStatusCode.Forbidden => ClientState.Banned,
+            _ => ClientState.NotFound
+        };
+        var wireState = state switch
+        {
+            ClientState.Allowed => "allowed",
+            ClientState.Banned => "banned",
+            _ => "not_found"
+        };
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            var value = document.RootElement;
+            if (value.ValueKind != JsonValueKind.Object ||
+                !value.TryGetProperty("client_id", out var id) || id.ValueKind != JsonValueKind.String ||
+                id.GetString() != selected ||
+                !value.TryGetProperty("status", out var result) || result.ValueKind != JsonValueKind.String ||
+                result.GetString() != wireState)
+                throw new TransportException("The server returned an invalid client status.");
+        }
+        catch (JsonException)
+        {
+            throw new TransportException("The server returned an invalid client status.");
+        }
+        return new ClientStatus(selected, state);
+    }
+
     private async Task<byte[]> SendAsync(Uri endpoint, byte[] body, HttpStatusCode expected,
         CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
+        return (await SendRequestAsync(HttpMethod.Post, endpoint, body, cancellationToken, expected)
+            .ConfigureAwait(false)).Body;
+    }
+
+    private async Task<(HttpStatusCode Status, byte[] Body)> SendRequestAsync(HttpMethod method,
+        Uri endpoint, byte[]? body, CancellationToken cancellationToken, params HttpStatusCode[] expected)
+    {
+        using var request = new HttpRequestMessage(method, endpoint);
         request.Headers.Authorization = new("Bearer", secret);
         request.Headers.Accept.ParseAdd("application/json");
         request.Headers.UserAgent.ParseAdd("appmagnifique-csharp/0.4.0");
-        request.Content = new ByteArrayContent(body);
-        request.Content.Headers.ContentType = new("application/json");
+        if (body is not null)
+        {
+            request.Content = new ByteArrayContent(body);
+            request.Content.Headers.ContentType = new("application/json");
+        }
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(timeout);
         try
         {
             using var response = await http.SendAsync(request,
                 HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
-            if (response.StatusCode != expected)
+            if (!expected.Contains(response.StatusCode))
                 throw new ApiException((int)response.StatusCode);
             using var stream = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
             using var buffer = new MemoryStream();
@@ -174,7 +229,7 @@ public sealed partial class Client : IDisposable, IAsyncDisposable
                     throw new TransportException("The server returned an invalid ingestion receipt.");
                 buffer.Write(chunk, 0, count);
             }
-            return buffer.ToArray();
+            return (response.StatusCode, buffer.ToArray());
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

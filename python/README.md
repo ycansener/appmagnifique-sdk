@@ -42,6 +42,23 @@ No project ID or name is needed: the secret selects the project. Supplying the
 optional `project=` keyword selects the legacy endpoint **only for immediate emits**.
 `distro_id` is required, is trimmed, and must contain 1-256 characters.
 
+## Client status
+
+```python
+status = client.check_client_status()  # Configured ID; client must still be open.
+other = client.check_client_status("another-client")
+if status.status == "banned":
+    print("Blocked:", status.client_id)
+```
+
+Returns an immutable `ClientStatus` with `client_id` and literal `status`:
+`"allowed"`, `"banned"`, or `"not_found"`. Valid 403/404 status replies are
+results, not exceptions. A first-time client's `not_found` does not prevent
+ingestion. Checks are explicit and leave queued events unchanged.
+Other HTTP failures raise `APIError`; invalid replies raise `TransportError`.
+See the [shared status contract](../README.md#client-status-checks-unreleased)
+for server compatibility and project/global-ban semantics.
+
 ## Buffering (breaking change in 0.4.0)
 
 `emit` now copies the payload, assigns a stable UUID `event_id`, and returns

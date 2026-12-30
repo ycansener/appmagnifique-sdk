@@ -11,10 +11,13 @@ options = dict(
     ssl_context=ssl.create_default_context(cafile=os.environ["APPMAGNIFIQUE_CA_FILE"]),
 )
 client = Client(**options, secret="test-project-secret-only")
+assert client.check_client_status("sdk-unknown-client").status == "not_found"
+assert client.check_client_status("sdk-banned-client").status == "banned"
 ack = client.emit("sdk.integration", {"language": "python"})
 assert ack.queued and ack.event_id
 receipts = client.flush()
 assert len(receipts) == 1 and receipts[0].id > 0 and receipts[0].event_id == ack.event_id
+assert client.check_client_status().status == "allowed"
 client.close()
 try:
     Client(**options, secret="wrong-project-secret-only").emit(

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from http.client import HTTPException
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Literal
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
@@ -32,6 +32,12 @@ class Receipt:
     id: int
     received_at: str
     event_id: str | None = None
+
+
+@dataclass(frozen=True)
+class ClientStatus:
+    client_id: str
+    status: Literal["allowed", "banned", "not_found"]
 
 
 @dataclass(frozen=True)
@@ -130,6 +136,9 @@ class Client:
         self.endpoint = urlunsplit((url.scheme, url.netloc, path, "", ""))
         self.batch_endpoint = urlunsplit(
             (url.scheme, url.netloc, url.path.rstrip("/") + "/v1/telemetry/batch", "", "")
+        )
+        self._status_endpoint = urlunsplit(
+            (url.scheme, url.netloc, url.path.rstrip("/") + "/v1/clients/status", "", "")
         )
         self._secret = secret
         self._client_id = _text(client_id, "client_id", 256)
@@ -275,7 +284,7 @@ class Client:
             if self._closed:
                 raise QueueError("The telemetry client is closed.")
             if send_immediately:
-                value = self._request(self.endpoint, body, 201)
+                _, value = self._request(self.endpoint, body, 201)
                 self._validate_receipt(value)
                 return Receipt(value["id"], value["received_at"])
             if len(self._pending) >= self._max_queue_size:
@@ -370,7 +379,7 @@ class Client:
                     if len(self._encode({"events": events + [event]})) > MAX_BODY:
                         break
                     events.append(event)
-                value = self._request(self.batch_endpoint, self._encode({"events": events}), 200)
+                _, value = self._request(self.batch_endpoint, self._encode({"events": events}), 200)
                 results = value.get("results") if isinstance(value, dict) else None
                 if not isinstance(results, list) or len(results) != len(events):
                     raise TransportError("The server returned an invalid batch receipt.")
@@ -460,11 +469,34 @@ class Client:
         ):
             raise TransportError("The server returned an invalid ingestion receipt.")
 
-    def _request(self, endpoint: str, body: bytes, expected_status: int) -> dict:
+    def check_client_status(self, client_id: str | None = None) -> ClientStatus:
+        with self._lock:
+            if self._closed:
+                raise QueueError("The telemetry client is closed.")
+        selected = self._client_id if client_id is None else _text(client_id, "client_id", 256)
+        status, value = self._request(
+            self._status_endpoint + "?client_id=" + quote(selected, safe=""),
+            None,
+            (200, 403, 404),
+            method="GET",
+        )
+        state = {200: "allowed", 403: "banned", 404: "not_found"}[status]
+        if value.get("client_id") != selected or value.get("status") != state:
+            raise TransportError("The server returned an invalid client status.")
+        return ClientStatus(selected, value["status"])
+
+    def _request(
+        self,
+        endpoint: str,
+        body: bytes | None,
+        expected_status: int | tuple[int, ...],
+        *,
+        method: str = "POST",
+    ) -> tuple[int, dict]:
         request = Request(
             endpoint,
             data=body,
-            method="POST",
+            method=method,
             headers={
                 "Authorization": f"Bearer {self._secret}",
                 "Content-Type": "application/json",
@@ -472,14 +504,20 @@ class Client:
                 "User-Agent": "appmagnifique-python/0.4.0",
             },
         )
+        expected = (expected_status,) if isinstance(expected_status, int) else expected_status
         try:
-            with self._opener.open(request, timeout=self._timeout) as response:
-                if response.status != expected_status:
-                    raise APIError(response.status)
+            try:
+                response = self._opener.open(request, timeout=self._timeout)
+            except HTTPError as error:
+                if error.code not in expected:
+                    error.close()
+                    raise APIError(error.code) from None
+                response = error
+            with response:
+                status = response.status
+                if status not in expected:
+                    raise APIError(status)
                 raw = response.read(65537)
-        except HTTPError as error:
-            error.close()
-            raise APIError(error.code) from None
         except (URLError, OSError, TimeoutError, HTTPException):
             raise TransportError("Unable to send telemetry; the outcome may be unknown.") from None
         try:
@@ -488,4 +526,4 @@ class Client:
                 raise ValueError()
         except (ValueError, UnicodeError):
             raise TransportError("The server returned an invalid ingestion receipt.") from None
-        return value
+        return status, value

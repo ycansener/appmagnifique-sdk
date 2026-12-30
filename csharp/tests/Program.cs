@@ -36,9 +36,14 @@ if (args.Contains("--integration"))
     };
     handler.SslOptions.CertificateChainPolicy.CustomTrustStore.Add(root);
     using var client = new Client(Options(Environment.GetEnvironmentVariable("APPMAGNIFIQUE_BASE_URL")!), handler);
+    Check((await client.CheckClientStatusAsync("sdk-unknown-client")).Status == ClientState.NotFound,
+        "Unknown client must return NotFound");
+    Check((await client.CheckClientStatusAsync("sdk-banned-client")).Status == ClientState.Banned,
+        "Banned client must return Banned");
     var result = await client.EmitAsync("sdk.integration", new Dictionary<string, object?> { ["language"] = "csharp" });
     Check(result.Queued && result.EventId is not null, "Integration queued acknowledgment missing");
     await client.FlushAsync();
+    Check((await client.CheckClientStatusAsync()).Status == ClientState.Allowed, "Known client must be allowed");
     using var rejectedHandler = new SocketsHttpHandler { AllowAutoRedirect = false };
     rejectedHandler.SslOptions.CertificateChainPolicy = handler.SslOptions.CertificateChainPolicy;
     using var rejected = new Client(Options(Environment.GetEnvironmentVariable("APPMAGNIFIQUE_BASE_URL")!,
@@ -145,6 +150,7 @@ using (var client = new Client(Options(), new BlockingHandler()))
 }
 await BatchingTests.RunAsync();
 await ClientIdTests.RunAsync();
+await ClientStatusTests.RunAsync();
 Console.WriteLine("PASS C# contract, validation, batching, outbox, shutdown, errors, and redirect policy");
 
 sealed class RecordingHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler

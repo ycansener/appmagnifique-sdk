@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Add explicit, typed client-status checks to Python, TypeScript, Go, and C#.
+  Valid HTTP 200/403/404 replies return allowed/banned/not-found results rather
+  than exceptions. Checks accept the configured ID or an explicit ID.
+- Reuse authenticated, verified HTTPS transport without flushing or changing
+  queued events. Validate status/HTTP-code agreement and the returned client ID;
+  unrelated error pages and older servers are not mistaken for client status.
+- Test all three states against the real server's client-status endpoint.
+
 ## 0.4.0 — 2026-12-30
 
 ### Breaking changes

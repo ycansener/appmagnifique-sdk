@@ -9,6 +9,7 @@ export interface Receipt { id: number; received_at: string; event_id?: string }
 export interface QueuedAcknowledgement { event_id: string; queued: true }
 export interface EmitOptions { timestamp?: Date; sendImmediately?: boolean; clientId?: string }
 export interface Rejection { event_id: string; status: number; error: string }
+export interface ClientStatus { client_id: string; status: "allowed" | "banned" | "not_found" }
 interface EventRecord {
   event_id: string; type: string; payload: JsonObject; distro_id: string;
   client_id: string; client_public_key: string; timestamp: string;
@@ -87,6 +88,7 @@ function validJson(value: unknown, ancestors = new Set<unknown>()): boolean {
 export class Client {
   readonly endpoint: string;
   readonly batchEndpoint: string;
+  readonly #statusEndpoint: string;
   lastError: Error | undefined;
   lastRejections: readonly Rejection[] = [];
   #secret: string;
@@ -138,6 +140,8 @@ export class Client {
     this.endpoint = url.href;
     url.pathname = prefix + "/v1/telemetry/batch";
     this.batchEndpoint = url.href;
+    url.pathname = prefix + "/v1/clients/status";
+    this.#statusEndpoint = url.href;
     this.#secret = options.secret;
     this.#clientId = text(options.clientId, "clientId", 256);
     this.#allowClientIdOverrides = options.allowClientIdOverrides ?? false;
@@ -314,7 +318,7 @@ export class Client {
     return this.#exclusive(async () => {
       if (this.#closed) throw new QueueError("The telemetry client is closed.");
       if (emitOptions.sendImmediately) {
-        const value = await this.#request(this.endpoint, body, 201);
+        const { value } = await this.#request(this.endpoint, body, 201);
         this.#validateReceipt(value);
         return { id: value.id, received_at: value.received_at };
       }
@@ -361,7 +365,7 @@ export class Client {
           if (bytes(batchBody([...events, event])) > MAX_BODY) break;
           events.push(event);
         }
-        const value = await this.#request(this.batchEndpoint, batchBody(events), 200);
+        const { value } = await this.#request(this.batchEndpoint, batchBody(events), 200);
         if (!value || typeof value !== "object" || !("results" in value) ||
             !Array.isArray(value.results) || value.results.length !== events.length) {
           throw new TransportError("The server returned an invalid batch receipt.");
@@ -418,19 +422,34 @@ export class Client {
     }
   }
 
-  async #request(endpoint: string, body: string, expectedStatus: number): Promise<unknown> {
+  async checkClientStatus(clientId?: string): Promise<ClientStatus> {
+    if (this.#closed) throw new QueueError("The telemetry client is closed.");
+    const selected = clientId === undefined ? this.#clientId : text(clientId, "clientId", 256);
+    const url = new URL(this.#statusEndpoint);
+    url.searchParams.set("client_id", selected);
+    const { status, value } = await this.#request(url.href, undefined, [200, 403, 404], "GET");
+    const state = ({ 200: "allowed", 403: "banned", 404: "not_found" } as const)[status as 200 | 403 | 404];
+    if (!value || typeof value !== "object" || !("client_id" in value) ||
+        value.client_id !== selected || !("status" in value) || value.status !== state) {
+      throw new TransportError("The server returned an invalid client status.");
+    }
+    return { client_id: selected, status: state };
+  }
+
+  async #request(endpoint: string, body: string | undefined, expectedStatus: number | readonly number[],
+    method = "POST"): Promise<{ status: number; value: unknown }> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.#timeoutMs);
     try {
       const response = await this.#fetch(endpoint, {
-        method: "POST",
+        method,
         headers: {
           Authorization: `Bearer ${this.#secret}`, "Content-Type": "application/json",
           Accept: "application/json", "User-Agent": "appmagnifique-typescript/0.4.0"
         },
-        body, redirect: "manual", signal: controller.signal
+        ...(body === undefined ? {} : { body }), redirect: "manual", signal: controller.signal
       });
-      if (response.status !== expectedStatus) {
+      if (!(typeof expectedStatus === "number" ? [expectedStatus] : expectedStatus).includes(response.status)) {
         await response.body?.cancel();
         throw new APIError(response.status);
       }
@@ -454,7 +473,7 @@ export class Client {
       let receipt: unknown;
       try { receipt = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
       catch { throw new TransportError("The server returned an invalid ingestion receipt."); }
-      return receipt;
+      return { status: response.status, value: receipt };
     } catch (error) {
       if (error instanceof APIError || error instanceof TransportError) throw error;
       throw new TransportError("Unable to send telemetry; the outcome may be unknown.");

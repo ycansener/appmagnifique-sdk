@@ -42,6 +42,19 @@ type Receipt struct {
 	Queued     bool   `json:"queued,omitempty"`
 }
 
+type ClientState string
+
+const (
+	ClientAllowed  ClientState = "allowed"
+	ClientBanned   ClientState = "banned"
+	ClientNotFound ClientState = "not_found"
+)
+
+type ClientStatus struct {
+	ClientID string      `json:"client_id"`
+	Status   ClientState `json:"status"`
+}
+
 type APIError struct{ Status int }
 
 func (e *APIError) Error() string {
@@ -50,27 +63,29 @@ func (e *APIError) Error() string {
 
 var ErrTransport = errors.New("unable to send telemetry; the outcome may be unknown")
 var ErrReceipt = errors.New("the server returned an invalid ingestion receipt")
+var ErrClientStatus = errors.New("the server returned an invalid client status")
 
 type Client struct {
 	endpoint, secret, clientID, clientPublicKey string
 	timeout                                     time.Duration
 	http                                        *http.Client
 
-	distroID      string
-	batchEndpoint string
-	options       Options
-	mu            sync.Mutex
-	flushGate     chan struct{}
-	pending       []queuedEvent
-	closing       bool
-	lastError     error
-	wake          chan struct{}
-	stop          chan struct{}
-	done          chan struct{}
-	closeDone     chan struct{}
-	closeErr      error
-	workerContext context.Context
-	cancelWorker  context.CancelFunc
+	distroID       string
+	batchEndpoint  string
+	statusEndpoint string
+	options        Options
+	mu             sync.Mutex
+	flushGate      chan struct{}
+	pending        []queuedEvent
+	closing        bool
+	lastError      error
+	wake           chan struct{}
+	stop           chan struct{}
+	done           chan struct{}
+	closeDone      chan struct{}
+	closeErr       error
+	workerContext  context.Context
+	cancelWorker   context.CancelFunc
 }
 
 func text(value, name string, limit int) (string, error) {
@@ -140,8 +155,9 @@ func NewClient(options Options) (*Client, error) {
 	}
 	client := &Client{
 		endpoint: endpoint, secret: options.Secret, clientID: clientID, clientPublicKey: key, distroID: distroID, timeout: timeout,
-		batchEndpoint: strings.TrimRight(base.String(), "/") + "/v1/telemetry/batch",
-		options:       options, wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}), closeDone: make(chan struct{}),
+		batchEndpoint:  strings.TrimRight(base.String(), "/") + "/v1/telemetry/batch",
+		statusEndpoint: strings.TrimRight(base.String(), "/") + "/v1/clients/status",
+		options:        options, wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}), closeDone: make(chan struct{}),
 		flushGate: make(chan struct{}, 1),
 		http: &http.Client{Transport: options.Transport, CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
@@ -222,12 +238,55 @@ func (c *Client) Emit(ctx context.Context, eventType string, payload map[string]
 	return receipt, nil
 }
 
+// CheckClientStatus checks the configured client ID, or one explicitly supplied ID.
+func (c *Client) CheckClientStatus(ctx context.Context, clientID ...string) (ClientStatus, error) {
+	if err := ctx.Err(); err != nil {
+		return ClientStatus{}, err
+	}
+	if len(clientID) > 1 {
+		return ClientStatus{}, errors.New("only one client ID is allowed")
+	}
+	c.mu.Lock()
+	closed := c.closing
+	c.mu.Unlock()
+	if closed {
+		return ClientStatus{}, ErrClosed
+	}
+	selected := c.clientID
+	if len(clientID) == 1 {
+		var err error
+		selected, err = text(clientID[0], "client ID", 256)
+		if err != nil {
+			return ClientStatus{}, err
+		}
+	}
+	endpoint := c.statusEndpoint + "?" + url.Values{"client_id": {selected}}.Encode()
+	raw, status, err := c.request(ctx, http.MethodGet, endpoint, nil, 200, 403, 404)
+	if errors.Is(err, ErrReceipt) {
+		return ClientStatus{}, ErrClientStatus
+	}
+	if err != nil {
+		return ClientStatus{}, err
+	}
+	var result ClientStatus
+	expected := map[int]ClientState{200: ClientAllowed, 403: ClientBanned, 404: ClientNotFound}[status]
+	if json.Unmarshal(raw, &result) != nil || result.ClientID != selected || result.Status != expected {
+		return ClientStatus{}, ErrClientStatus
+	}
+	return result, nil
+}
+
 func (c *Client) send(ctx context.Context, endpoint string, body []byte, expected int) ([]byte, error) {
+	raw, _, err := c.request(ctx, http.MethodPost, endpoint, body, expected)
+	return raw, err
+}
+
+func (c *Client) request(ctx context.Context, method, endpoint string, body []byte, expected ...int) ([]byte, int, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	request, err := http.NewRequestWithContext(ctx, method, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return nil, ErrTransport
+		return nil, 0, ErrTransport
 	}
 	request.Header.Set("Authorization", "Bearer "+c.secret)
 	request.Header.Set("Content-Type", "application/json")
@@ -235,18 +294,22 @@ func (c *Client) send(ctx context.Context, endpoint string, body []byte, expecte
 	request.Header.Set("User-Agent", "appmagnifique-go/0.4.0")
 	response, err := c.http.Do(request)
 	if err != nil {
-		return nil, ErrTransport
+		return nil, 0, ErrTransport
 	}
 	defer response.Body.Close()
-	if response.StatusCode != expected {
-		return nil, &APIError{Status: response.StatusCode}
+	accepted := false
+	for _, status := range expected {
+		accepted = accepted || response.StatusCode == status
+	}
+	if !accepted {
+		return nil, 0, &APIError{Status: response.StatusCode}
 	}
 	raw, err := io.ReadAll(io.LimitReader(response.Body, 65537))
 	if err != nil {
-		return nil, ErrTransport
+		return nil, 0, ErrTransport
 	}
 	if len(raw) > 65536 {
-		return nil, ErrReceipt
+		return nil, 0, ErrReceipt
 	}
-	return raw, nil
+	return raw, response.StatusCode, nil
 }

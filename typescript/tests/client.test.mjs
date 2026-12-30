@@ -118,6 +118,63 @@ function outbox(t) {
   return directory;
 }
 
+test("client status checks return typed states and preserve queued events", async t => {
+  for (const [status, state] of [[200, "allowed"], [403, "banned"], [404, "not_found"]]) {
+    const calls = [];
+    const selected = status === 200 ? "test-client" : "user /?&%+#café";
+    const { client } = queuedClient(t, { fetch: async (endpoint, config) => {
+      if (config.method !== "GET") return batchResponse(endpoint, config);
+      calls.push([endpoint, config]);
+      return new Response(JSON.stringify({ client_id: selected, status: state, error: options.secret }), { status });
+    } });
+    await client.emit("event", {});
+    assert.deepEqual(await client.checkClientStatus(status === 200 ? undefined : ` ${selected} `),
+      { client_id: selected, status: state });
+    const url = new URL(calls[0][0]);
+    assert.equal(url.pathname, "/prefix/v1/clients/status");
+    assert.deepEqual([...url.searchParams], [["client_id", selected]]);
+    assert.equal(calls[0][1].body, undefined);
+    assert.equal(calls[0][1].redirect, "manual");
+    assert.equal(calls[0][1].headers.Authorization, `Bearer ${options.secret}`);
+    assert.equal(calls.length, 1);
+    assert.equal(client.pendingCount, 1);
+  }
+});
+
+test("client status rejects invalid replies, HTTP errors and local IDs without retry", async t => {
+  for (const [status, body] of [[200, "bad"], [200, "null"], [200, "x".repeat(65537)],
+    [200, '{"client_id":"wrong","status":"allowed"}'],
+    [403, '{"client_id":"test-client","status":"allowed"}'], [404, '{"error":"Not found."}']]) {
+    const { client } = queuedClient(t, { fetch: async () => new Response(body, { status }) });
+    await assert.rejects(client.checkClientStatus(), TransportError);
+  }
+  for (const status of [301, 307, 400, 401, 429, 500]) {
+    let calls = 0;
+    const { client } = queuedClient(t, { fetch: async () => {
+      calls++; return new Response(options.secret, { status });
+    } });
+    await assert.rejects(client.checkClientStatus(), error =>
+      error instanceof APIError && error.status === status && !error.message.includes(options.secret));
+    assert.equal(calls, 1);
+  }
+  const { client, calls } = queuedClient(t);
+  for (const id of ["", " ", "x".repeat(257), null, 42]) {
+    await assert.rejects(client.checkClientStatus(id), TypeError);
+  }
+  assert.equal(calls.length, 0);
+  await client.close();
+  await assert.rejects(client.checkClientStatus(), QueueError);
+});
+
+test("client status failures preserve transport redaction and deadlines", async t => {
+  const { client } = queuedClient(t, { fetch: async () => { throw new Error(options.secret); } });
+  await assert.rejects(client.checkClientStatus(), error =>
+    error instanceof TransportError && !error.message.includes(options.secret));
+  const { client: slow } = queuedClient(t, { timeoutMs: 5, fetch: async (_, config) =>
+    new Promise((_, reject) => config.signal.addEventListener("abort", () => reject(new Error("aborted")))) });
+  await assert.rejects(slow.checkClientStatus(), TransportError);
+});
+
 test("per-event client IDs require opt-in and do not mutate defaults across immediate or buffered sends", async t => {
   const { client, calls } = queuedClient(t, { allowClientIdOverrides: true,
     fetch: async (...args) => {

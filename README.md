@@ -88,16 +88,50 @@ not untrusted browser clients. TLS trust can be customized for private CAs using
 the language's verified transport; never disable certificate/hostname checks.
 Custom transports must preserve the deadline, redirect policy, and TLS checks.
 
+## Client status checks (unreleased)
+
+Each SDK offers an explicit, read-only check, defaulting to its configured client ID:
+
+| Language | Method | Result |
+| --- | --- | --- |
+| Python | `client.check_client_status(client_id=None)` | `ClientStatus(client_id, status)` |
+| TypeScript | `await client.checkClientStatus(clientId?)` | `{ client_id, status }` |
+| Go | `client.CheckClientStatus(ctx, clientID...)` | `(ClientStatus, error)`; zero or one ID |
+| C# | `await client.CheckClientStatusAsync(clientId: null, cancellationToken: token)` | `ClientStatus(ClientId, Status)` |
+
+These call `GET /v1/clients/status?client_id=...` using the ingestion bearer
+secret, under any base-URL prefix, regardless of the legacy project selector.
+IDs are trimmed and validated against the same 1-256-character limit as emits.
+An explicit lookup ID does not change the default and does not require enabling
+per-event ID overrides.
+
+Valid HTTP **200**, **403**, and **404** replies return `allowed`, `banned`, and
+`not_found` respectively. Go exposes `ClientAllowed`, `ClientBanned`, and
+`ClientNotFound`; C# exposes `ClientState.Allowed`, `.Banned`, and `.NotFound`.
+The result includes the normalized client ID. `not_found` means no retained
+telemetry in the authenticated project; a first-time client may still emit.
+Bans are global. Checks are snapshots; ingestion always enforces the current ban.
+
+Checks are never automatic. They do not retry, flush, change pending events,
+or register clients. Other HTTP failures use the existing API error
+type. Malformed or mismatched replies use the SDK's transport/protocol error
+(`ErrClientStatus` in Go), including an ordinary 404 from an older server or
+an HTTPS-required 403 without the client-status body. Response bodies are
+never included in errors. HTTPS, no redirects, deadlines, and the 64 KiB
+response limit still apply. Use a server supporting the new endpoint
+([revision e793ed4](https://github.com/ycansener/appmagnifique/commit/e793ed43c490b7ad5c01695f1b3b3a06daeb54ff) or newer).
+
 ## Build and CI
 
 The four workflows under `.github/workflows` run independently on changes to
 their language or shared integration tests. They test and build packages, then
 upload artifacts; they do not publish registries or require production secrets.
 
-Each pipeline also tests real HTTPS batch ingestion against AppMagnifique 0.4.0
-revision `46bbf63887f15c8980e025a8c373125554e66e31`. The fixture creates a temporary
+Each pipeline also tests real HTTPS batch ingestion and client status against AppMagnifique
+revision `e793ed43c490b7ad5c01695f1b3b3a06daeb54ff`. The fixture creates a temporary
 database, certificate, and two projects, sends an event without a project selector,
-configures accepted event types, verifies that its secret selected the correct project and rejects a wrong credential, and
+configures accepted event types, checks allowed/banned/unknown clients,
+verifies that its secret selected the correct project and rejects a wrong credential, and
 cleans up its server and temporary data. See each folder for build commands.
 
 To run the shared integration check locally after building/installing an SDK:

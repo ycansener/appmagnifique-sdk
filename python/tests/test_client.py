@@ -11,8 +11,16 @@ from io import BytesIO
 from pathlib import Path
 from unittest.mock import Mock
 from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlsplit
 
-from appmagnifique_sdk import APIError, BatchRejectedError, Client, QueueError, TransportError
+from appmagnifique_sdk import (
+    APIError,
+    BatchRejectedError,
+    Client,
+    ClientStatus,
+    QueueError,
+    TransportError,
+)
 
 
 class ClientTests(unittest.TestCase):
@@ -35,6 +43,104 @@ class ClientTests(unittest.TestCase):
         response.__enter__ = Mock(return_value=response)
         response.__exit__ = Mock(return_value=False)
         return response
+
+    def test_client_status_states_encoding_and_no_admin_or_legacy_route(self):
+        for code, state in ((200, "allowed"), (403, "banned"), (404, "not_found")):
+            with self.subTest(code=code):
+                client = self.client()
+                selected = "test-client" if code == 200 else "user /?&%+#café"
+                raw = json.dumps(
+                    {"client_id": selected, "status": state, "error": "test-project-secret-only"}
+                ).encode()
+                client._opener = Mock()
+                if code == 200:
+                    response = self.response(raw)
+                    response.status = code
+                    client._opener.open.return_value = response
+                    result = client.check_client_status()
+                else:
+                    client._opener.open.side_effect = HTTPError(
+                        client._status_endpoint, code, "failure", {}, BytesIO(raw)
+                    )
+                    result = client.check_client_status(" " + selected + " ")
+                self.assertEqual(result, ClientStatus(selected, state))
+                request = client._opener.open.call_args.args[0]
+                url = urlsplit(request.full_url)
+                self.assertEqual(url.path, "/prefix/v1/clients/status")
+                self.assertEqual(parse_qs(url.query), {"client_id": [selected]})
+                self.assertEqual(request.get_method(), "GET")
+                self.assertIsNone(request.data)
+                self.assertEqual(
+                    request.get_header("Authorization"), "Bearer test-project-secret-only"
+                )
+                self.assertEqual(client.pending_count, 0)
+                client.close()
+
+    def test_client_status_rejects_malformed_mismatched_and_error_responses(self):
+        for code, raw in (
+            (200, b"bad"),
+            (200, b"[]"),
+            (200, b"null"),
+            (200, b"x" * 65537),
+            (200, b'{"client_id":"wrong","status":"allowed"}'),
+            (403, b'{"client_id":"test-client","status":"allowed"}'),
+            (404, b'{"error":"Not found."}'),
+        ):
+            with self.subTest(code=code, length=len(raw)):
+                client = self.client()
+                client._opener = Mock()
+                response = self.response(raw)
+                response.status = code
+                client._opener.open.return_value = response
+                with self.assertRaises(TransportError):
+                    client.check_client_status()
+                client.close()
+        for code in (301, 307, 400, 401, 429, 500):
+            client = self.client()
+            client._opener = Mock()
+            client._opener.open.side_effect = HTTPError(
+                client._status_endpoint, code, "test-project-secret-only", {}, BytesIO(b"secret")
+            )
+            with self.assertRaises(APIError) as caught:
+                client.check_client_status()
+            self.assertEqual(caught.exception.status, code)
+            self.assertNotIn("secret", str(caught.exception))
+            self.assertEqual(client._opener.open.call_count, 1)
+            client.close()
+
+    def test_client_status_validation_queue_and_closed_client(self):
+        client = self.client(flush_interval=3600)
+        client._opener = Mock()
+        client.emit("event", {})
+        for invalid in ("", " ", "x" * 257, 42):
+            with self.assertRaises(ValueError):
+                client.check_client_status(invalid)
+        client._opener.open.assert_not_called()
+        response = self.response(b'{"client_id":"test-client","status":"allowed"}')
+        response.status = 200
+        client._opener.open.return_value = response
+        self.assertEqual(client.check_client_status().status, "allowed")
+        self.assertEqual(client.pending_count, 1)
+        event = client._pending[0]
+        batch = self.response(
+            json.dumps(
+                {
+                    "results": [
+                        {
+                            "event_id": event["event_id"],
+                            "status": 201,
+                            "id": 1,
+                            "received_at": "now",
+                        }
+                    ]
+                }
+            ).encode()
+        )
+        batch.status = 200
+        client._opener.open.return_value = batch
+        client.close()
+        with self.assertRaises(QueueError):
+            client.check_client_status()
 
     def test_secret_only_request_does_not_require_a_project(self):
         client = Client(

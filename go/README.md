@@ -40,6 +40,24 @@ the bearer secret selects the project. `Options.Project` only selects the legacy
 single-event route for immediate sends; batches always use `/v1/telemetry/batch`
 (under any base-URL path prefix).
 
+## Client status
+
+```go
+status, err := client.CheckClientStatus(ctx) // Configured ID; use before Close.
+if err != nil { log.Fatal(err) }
+if status.Status == appmagnifique.ClientBanned { log.Println("Blocked:", status.ClientID) }
+other, err := client.CheckClientStatus(ctx, "another-client")
+```
+
+Returns `ClientStatus{ClientID, Status}` with a typed `ClientState`:
+`ClientAllowed`, `ClientBanned`, or `ClientNotFound`. Supply zero or one lookup
+ID. Valid 403/404 status replies are results, not errors. A first-time client's
+`ClientNotFound` does not prevent ingestion. Checks are explicit and leave
+queued events unchanged.
+Other HTTP failures return `*APIError`; invalid status replies return
+`ErrClientStatus`, while transport failures return `ErrTransport`.
+See the [shared status contract](../README.md#client-status-checks-unreleased).
+
 ## Buffering and failures
 
 Defaults: `MaxPending: 1000`, `BatchSize: 100` (valid range 1–100),

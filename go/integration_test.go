@@ -33,12 +33,23 @@ func TestIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for id, expected := range map[string]ClientState{
+		"sdk-unknown-client": ClientNotFound, "sdk-banned-client": ClientBanned,
+	} {
+		result, err := client.CheckClientStatus(context.Background(), id)
+		if err != nil || result.Status != expected {
+			t.Fatalf("unexpected client status: %#v, %v", result, err)
+		}
+	}
 	receipt, err := client.Emit(context.Background(), "sdk.integration", map[string]any{"language": "go"}, time.Time{})
 	if err != nil || !receipt.Queued || receipt.EventID == "" {
 		t.Fatalf("enqueue failed: %v", err)
 	}
 	if err := client.Flush(context.Background()); err != nil {
 		t.Fatalf("ingestion failed: %v", err)
+	}
+	if status, err := client.CheckClientStatus(context.Background()); err != nil || status.Status != ClientAllowed {
+		t.Fatalf("known client must be allowed: %#v, %v", status, err)
 	}
 	if err := client.Close(context.Background()); err != nil {
 		t.Fatal(err)

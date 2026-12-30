@@ -47,6 +47,24 @@ selects the project. `ClientOptions.Project` only selects the legacy single-even
 route for immediate sends; batches always use `/v1/telemetry/batch`, under any
 base-URL path prefix.
 
+## Client status
+
+```csharp
+var status = await client.CheckClientStatusAsync(cancellationToken: token);
+var other = await client.CheckClientStatusAsync("another-client", token);
+if (status.Status == ClientState.Banned) Console.WriteLine($"Blocked: {status.ClientId}");
+```
+
+Returns a `ClientStatus` record with `ClientId` and `Status`, where `ClientState`
+is `Allowed`, `Banned`, or `NotFound`. Omit the ID to use the configured one;
+use an open client. Valid 403/404 status replies are results, not exceptions.
+A first-time client's `NotFound` does not prevent ingestion.
+Lookup IDs do not require `AllowClientIdOverrides` and never change the default.
+Checks are explicit and leave queued events unchanged.
+Other HTTP failures throw `ApiException`; invalid replies throw
+`TransportException`. Caller cancellation preserves `OperationCanceledException`.
+See the [shared status contract](../README.md#client-status-checks-unreleased).
+
 ## Buffering and failures
 
 For trusted server-side user attribution, enable `AllowClientIdOverrides` in

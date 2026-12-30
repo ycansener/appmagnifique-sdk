@@ -56,6 +56,22 @@ default, including immediate sends, buffered batches, and disk recovery.
 Anonymous browser IDs are untrusted analytics metadata, not authentication.
 Validate and namespace them in your server collector; never expose SDK secrets.
 
+## Client status
+
+```typescript
+const status = await client.checkClientStatus(); // Configured ID; use before close().
+const other = await client.checkClientStatus("another-client");
+if (status.status === "banned") console.log("Blocked:", status.client_id);
+```
+
+The exported `ClientStatus` interface contains `client_id` and a literal-union
+`status`: `"allowed" | "banned" | "not_found"`. Valid 403/404 status replies are
+results, not exceptions. A first-time client's `not_found` does not prevent
+ingestion. Lookup IDs do not require `allowClientIdOverrides` and never change
+the default. Checks are explicit and leave queued events unchanged.
+Other HTTP failures throw `APIError`; invalid replies throw `TransportError`.
+See the [shared status contract](../README.md#client-status-checks-unreleased).
+
 ## Buffering (breaking change in 0.4.0)
 
 Default `emit` copies the payload, assigns a stable UUID `event_id`, and resolves
