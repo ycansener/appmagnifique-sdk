@@ -37,7 +37,7 @@ try {
 }
 ```
 
-The third `emit` argument accepts `{ timestamp?: Date, sendImmediately?: boolean }`;
+The third `emit` argument accepts `{ timestamp?: Date, sendImmediately?: boolean, clientId?: string }`;
 the previous `Date` argument remains supported, with options as the fourth argument.
 `timeoutMs` defaults to 10000.
 For private CAs configure Node's `NODE_EXTRA_CA_CERTS` before starting the process.
@@ -47,6 +47,14 @@ Never set `NODE_TLS_REJECT_UNAUTHORIZED=0`. Requests never redirect.
 No project ID or name is needed: the secret selects the project. The optional
 `project` option selects the legacy endpoint **only for immediate emits**.
 `distroId` is required, is trimmed, and must contain 1-256 characters.
+
+For per-event identity, set `allowClientIdOverrides: true` on the client and
+call `client.emit("page.viewed", {}, { clientId: "landing:anonymous:uuid" })`.
+Overrides are disabled by default and validated against the same trimmed
+1-256-character limit. Each event captures its own ID without mutating the
+default, including immediate sends, buffered batches, and disk recovery.
+Anonymous browser IDs are untrusted analytics metadata, not authentication.
+Validate and namespace them in your server collector; never expose SDK secrets.
 
 ## Buffering (breaking change in 0.4.0)
 

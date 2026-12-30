@@ -7,7 +7,7 @@ export type JsonValue = null | boolean | number | string | JsonValue[] | JsonObj
 export type JsonObject = { [key: string]: JsonValue };
 export interface Receipt { id: number; received_at: string; event_id?: string }
 export interface QueuedAcknowledgement { event_id: string; queued: true }
-export interface EmitOptions { timestamp?: Date; sendImmediately?: boolean }
+export interface EmitOptions { timestamp?: Date; sendImmediately?: boolean; clientId?: string }
 export interface Rejection { event_id: string; status: number; error: string }
 interface EventRecord {
   event_id: string; type: string; payload: JsonObject; distro_id: string;
@@ -23,6 +23,7 @@ export interface ClientOptions {
   project?: string;
   secret: string;
   clientId: string;
+  allowClientIdOverrides?: boolean;
   clientPublicKey: string;
   distroId: string;
   timeoutMs?: number;
@@ -90,6 +91,7 @@ export class Client {
   lastRejections: readonly Rejection[] = [];
   #secret: string;
   #clientId: string;
+  #allowClientIdOverrides: boolean;
   #clientPublicKey: string;
   #distroId: string;
   #timeoutMs: number;
@@ -138,6 +140,10 @@ export class Client {
     this.batchEndpoint = url.href;
     this.#secret = options.secret;
     this.#clientId = text(options.clientId, "clientId", 256);
+    this.#allowClientIdOverrides = options.allowClientIdOverrides ?? false;
+    if (typeof this.#allowClientIdOverrides !== "boolean") {
+      throw new TypeError("allowClientIdOverrides must be a boolean.");
+    }
     this.#clientPublicKey = text(options.clientPublicKey, "clientPublicKey", 16384);
     this.#distroId = text(options.distroId, "distro_id", 256);
     this.#fetch = options.fetch ?? globalThis.fetch;
@@ -292,8 +298,13 @@ export class Client {
     if (emitOptions.sendImmediately !== undefined && typeof emitOptions.sendImmediately !== "boolean") {
       throw new TypeError("sendImmediately must be a boolean.");
     }
+    if (emitOptions.clientId !== undefined && !this.#allowClientIdOverrides) {
+      throw new TypeError("Enable allowClientIdOverrides to supply a per-event client ID.");
+    }
+    const eventClientId = emitOptions.clientId === undefined ? this.#clientId :
+      text(emitOptions.clientId, "clientId", 256);
     const body = JSON.stringify({
-      event_id: randomUUID(), type: eventType, payload, client_id: this.#clientId,
+      event_id: randomUUID(), type: eventType, payload, client_id: eventClientId,
       client_public_key: this.#clientPublicKey, distro_id: this.#distroId, timestamp: timestamp.toISOString()
     });
     const event: EventRecord = JSON.parse(body);

@@ -118,6 +118,43 @@ function outbox(t) {
   return directory;
 }
 
+test("per-event client IDs require opt-in and do not mutate defaults across immediate or buffered sends", async t => {
+  const { client, calls } = queuedClient(t, { allowClientIdOverrides: true,
+    fetch: async (...args) => {
+      calls.push(args);
+      return args[0].endsWith("/batch") ? batchResponse(...args) : receipt();
+    }
+  });
+  await Promise.all(["user-a", "user-b"].map(clientId => client.emit("event", {}, { clientId })));
+  await client.emit("event", {});
+  await client.flush();
+  assert.deepEqual(JSON.parse(calls[0][1].body).events.map(event => event.client_id),
+    ["user-a", "user-b", "test-client"]);
+  await client.emit("event", {}, { clientId: " user-c ", sendImmediately: true });
+  await client.emit("event", {}, { sendImmediately: true });
+  assert.deepEqual(calls.slice(1).map(([, request]) => JSON.parse(request.body).client_id),
+    ["user-c", "test-client"]);
+  for (const clientId of ["", " ", null, 123, "x".repeat(257)]) {
+    await assert.rejects(client.emit("event", {}, { clientId }), TypeError);
+  }
+  const fixed = queuedClient(t).client;
+  await assert.rejects(fixed.emit("event", {}, { clientId: "user-a" }), TypeError);
+  assert.equal(fixed.pendingCount, 0);
+});
+
+test("disk recovery preserves distinct per-event client IDs", async t => {
+  const directory = outbox(t);
+  const first = queuedClient(t, { allowClientIdOverrides: true, outboxDirectory: directory,
+    fetch: async () => new Response("", { status: 503 }) }).client;
+  await first.emit("event", {}, { clientId: "user-a" });
+  await first.emit("event", {}, { clientId: "user-b" });
+  await assert.rejects(first.close(), APIError);
+  const { client, calls } = queuedClient(t, { allowClientIdOverrides: true, outboxDirectory: directory });
+  await client.flush();
+  assert.deepEqual(JSON.parse(calls[0][1].body).events.map(event => event.client_id).sort(), ["user-a", "user-b"]);
+  assert.equal(readdirSync(directory).length, 0);
+});
+
 test("default queue freezes payload and batch path ignores legacy project", async t => {
   const { client, calls } = queuedClient(t);
   const payload = { nested: [1] };
